@@ -8,6 +8,7 @@
 const BuilderState = {
     // Uploaded data
     projectsData: null,
+    sourceProjectsData: null, // untouched upload; projectsData is rebuilt from it on each preview
     streamsData: null,
     watershedData: null,
     municipalityData: null,
@@ -81,6 +82,7 @@ const BuilderState = {
     // Reset state
     reset: function() {
         this.projectsData = null;
+        this.sourceProjectsData = null;
         this.streamsData = null;
         this.watershedData = null;
         this.municipalityData = null;
@@ -176,30 +178,15 @@ function initFileUploadHandlers() {
                       file.type === 'application/x-zip-compressed';
         
         if (isZip) {
-            handleProjectsZipUpload(file, function(data) {
-                BuilderState.projectsData = data;
-                updateFieldMappingOptions(data);
-                showFieldMappingSection();
-            });
+            handleProjectsZipUpload(file, onProjectsLoaded);
         } else {
-            handleFileUpload(file, 'projects', function(data) {
-                BuilderState.projectsData = data;
-                updateFieldMappingOptions(data);
-                showFieldMappingSection();
-            });
+            handleFileUpload(file, 'projects', onProjectsLoaded);
         }
     });
     
     // Watershed file - also triggers stream and municipality fetching
     document.getElementById('watershed-file').addEventListener('change', function(e) {
-        handleFileUpload(e.target.files[0], 'watershed', function(data) {
-            BuilderState.watershedData = data;
-            // Auto-fetch streams and municipalities after watershed is loaded
-            fetchStreamsFromDEP(data);
-            fetchMunicipalitiesFromPennDOT(data);
-            // Update parcel fetch button state
-            updateParcelFetchButtonState();
-        });
+        handleFileUpload(e.target.files[0], 'watershed', onWatershedLoaded);
     });
 
     // Optional parcels local file upload
@@ -225,6 +212,32 @@ function initFileUploadHandlers() {
             });
         });
     }
+}
+
+/**
+ * Project points loaded (from GeoJSON or ZIP)
+ */
+function onProjectsLoaded(data) {
+    BuilderState.sourceProjectsData = data;
+    BuilderState.projectsData = data;
+    updateFieldMappingOptions(data);
+    showFieldMappingSection();
+    // Re-apply field mappings/symbology from a loaded settings file
+    if (typeof SettingsIO !== 'undefined') {
+        SettingsIO.onProjectsLoaded();
+    }
+}
+
+/**
+ * Watershed boundary loaded (from GeoJSON or the projects ZIP)
+ */
+function onWatershedLoaded(data) {
+    BuilderState.watershedData = data;
+    // Auto-fetch streams and municipalities after watershed is loaded
+    fetchStreamsFromDEP(data);
+    fetchMunicipalitiesFromPennDOT(data);
+    // Update parcel fetch button state
+    updateParcelFetchButtonState();
 }
 
 /**
@@ -304,30 +317,17 @@ async function handleProjectsZipUpload(file, onSuccess) {
         const arrayBuffer = await file.arrayBuffer();
         const zip = await JSZip.loadAsync(arrayBuffer);
         
-        // Find the GeoJSON file (look for points.geojson or any .geojson)
-        let geojsonFile = null;
-        let geojsonPath = null;
+        // Optional watershed boundary bundled in the same ZIP
+        const watershedNames = ['watershed.geojson', 'watershed_boundary.geojson', 'boundary.geojson'];
+        const fileName = path => path.toLowerCase().split('/').pop();
+        const watershedPath = Object.keys(zip.files).find(path =>
+            !zip.files[path].dir && watershedNames.includes(fileName(path)));
         
-        // First try points.geojson
-        for (const path of Object.keys(zip.files)) {
-            const lowerPath = path.toLowerCase();
-            if (lowerPath === 'points.geojson' || lowerPath.endsWith('/points.geojson')) {
-                geojsonFile = zip.files[path];
-                geojsonPath = path;
-                break;
-            }
-        }
-        
-        // Fall back to any .geojson file
-        if (!geojsonFile) {
-            for (const path of Object.keys(zip.files)) {
-                if (path.toLowerCase().endsWith('.geojson') && !zip.files[path].dir) {
-                    geojsonFile = zip.files[path];
-                    geojsonPath = path;
-                    break;
-                }
-            }
-        }
+        // Find the points GeoJSON (points.geojson, else any other .geojson)
+        const geojsonPaths = Object.keys(zip.files).filter(path =>
+            !zip.files[path].dir && path.toLowerCase().endsWith('.geojson') && path !== watershedPath);
+        const geojsonPath = geojsonPaths.find(path => fileName(path) === 'points.geojson') || geojsonPaths[0];
+        const geojsonFile = geojsonPath ? zip.files[geojsonPath] : null;
         
         if (!geojsonFile) {
             throw new Error('No GeoJSON file found in ZIP (expected points.geojson)');
@@ -372,6 +372,11 @@ async function handleProjectsZipUpload(file, onSuccess) {
         // Callback with data
         if (onSuccess) onSuccess(data);
         
+        // Load the bundled watershed boundary into the watershed slot
+        if (watershedPath) {
+            await loadWatershedFromZip(zip.files[watershedPath]);
+        }
+        
         // Check if all files are loaded
         checkAllFilesLoaded();
         
@@ -381,6 +386,31 @@ async function handleProjectsZipUpload(file, onSuccess) {
         statusEl.className = 'file-status error';
         statusEl.innerHTML = `<i class="fas fa-times"></i> Error: ${error.message}`;
         console.error('ZIP upload error:', error);
+    }
+}
+
+/**
+ * Load a watershed boundary found inside the projects ZIP
+ */
+async function loadWatershedFromZip(zipEntry) {
+    const uploadBox = document.getElementById('watershed-upload-box');
+    const statusEl = document.getElementById('watershed-status');
+    
+    uploadBox.classList.remove('loaded', 'error', 'loading');
+    try {
+        const data = JSON.parse(await zipEntry.async('string'));
+        if (!isValidGeoJSON(data, 'watershed')) {
+            throw new Error('Invalid GeoJSON format for watershed');
+        }
+        uploadBox.classList.add('loaded');
+        statusEl.className = 'file-status success';
+        statusEl.innerHTML = `<i class="fas fa-check"></i> Loaded ${data.features.length} features (from project ZIP)`;
+        onWatershedLoaded(data);
+    } catch (error) {
+        uploadBox.classList.add('error');
+        statusEl.className = 'file-status error';
+        statusEl.innerHTML = `<i class="fas fa-times"></i> Error in ZIP watershed: ${error.message}`;
+        console.error('ZIP watershed error:', error);
     }
 }
 
@@ -681,11 +711,13 @@ function initConfigInputs() {
  * Transform project data to use standardized fields
  */
 function transformProjectData() {
-    if (!BuilderState.projectsData) return;
+    const source = BuilderState.sourceProjectsData || BuilderState.projectsData;
+    if (!source) return;
     
     const mappings = BuilderState.fieldMappings;
     
-    BuilderState.projectsData.features = BuilderState.projectsData.features.map(feature => {
+    BuilderState.projectsData = Object.assign({}, source);
+    BuilderState.projectsData.features = source.features.map(feature => {
         const newProperties = {};
         
         // Map fields
@@ -727,6 +759,11 @@ function clearAllUploads() {
     // Clear PhotoStore if available
     if (typeof PhotoStore !== 'undefined') {
         PhotoStore.clear();
+    }
+    
+    // Forget loaded settings
+    if (typeof SettingsIO !== 'undefined') {
+        SettingsIO.clear();
     }
     
     // Reset file inputs

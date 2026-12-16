@@ -8,6 +8,79 @@
 const ExportDashboard = {
     
     /**
+     * Third-party libraries used by exported dashboards. At export time each
+     * is downloaded and packed into the ZIP so the dashboard works without
+     * these CDNs (offline, blocked networks, or after a CDN moves a file).
+     * A library that can't be downloaded falls back to its CDN URL.
+     */
+    LIBRARIES: [
+        { key: 'olCss', url: 'https://cdn.jsdelivr.net/npm/ol@v7.4.0/ol.css', path: 'resources/lib/ol.css' },
+        { key: 'layerSwitcherCss', url: 'https://unpkg.com/ol-layerswitcher@4.1.1/dist/ol-layerswitcher.css', path: 'resources/lib/ol-layerswitcher.css' },
+        {
+            key: 'fontAwesomeCss',
+            url: 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css',
+            path: 'resources/lib/fontawesome/css/all.min.css',
+            // all.min.css loads fonts from ../webfonts/
+            assets: ['fa-solid-900.woff2', 'fa-regular-400.woff2', 'fa-brands-400.woff2', 'fa-v4compatibility.woff2'].map(font => ({
+                url: `https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/webfonts/${font}`,
+                path: `resources/lib/fontawesome/webfonts/${font}`
+            }))
+        },
+        { key: 'xlsx', url: 'https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js', path: 'resources/lib/xlsx.full.min.js' },
+        { key: 'proj4', url: 'https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.0/proj4.min.js', path: 'resources/lib/proj4.min.js' },
+        { key: 'ol', url: 'https://cdn.jsdelivr.net/npm/ol@v7.4.0/dist/ol.js', path: 'resources/lib/ol.js' },
+        { key: 'layerSwitcher', url: 'https://unpkg.com/ol-layerswitcher@4.1.1/dist/ol-layerswitcher.js', path: 'resources/lib/ol-layerswitcher.js' },
+        { key: 'turf', url: 'https://cdn.jsdelivr.net/npm/@turf/turf@6/turf.min.js', path: 'resources/lib/turf.min.js', parcelsOnly: true }
+    ],
+    
+    // key -> local path for libraries packed into the current export
+    _bundledLibs: {},
+    
+    /**
+     * URL for a library in the exported index.html: local copy if bundled, else CDN
+     */
+    libSrc: function(key) {
+        if (this._bundledLibs[key]) return this._bundledLibs[key];
+        const lib = this.LIBRARIES.find(l => l.key === key);
+        return lib ? lib.url : '';
+    },
+    
+    /**
+     * Download libraries and add them to the dashboard folder of the ZIP.
+     * @returns {Promise<string[]>} keys of libraries that could not be bundled
+     */
+    bundleLibraries: async function(dashboardFolder, hasParcels) {
+        this._bundledLibs = {};
+        const fetchBlob = async (url) => {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 30000);
+            try {
+                const response = await fetch(url, { signal: controller.signal });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                return await response.blob();
+            } finally {
+                clearTimeout(timer);
+            }
+        };
+        
+        const libs = this.LIBRARIES.filter(lib => !lib.parcelsOnly || hasParcels);
+        const failed = [];
+        await Promise.all(libs.map(async (lib) => {
+            try {
+                const files = [lib].concat(lib.assets || []);
+                const blobs = await Promise.all(files.map(f => fetchBlob(f.url)));
+                // Only add once every file of the library downloaded
+                files.forEach((f, i) => dashboardFolder.file(f.path, blobs[i]));
+                this._bundledLibs[lib.key] = lib.path;
+            } catch (error) {
+                console.warn(`Could not bundle ${lib.url}; dashboard will load it from the CDN.`, error);
+                failed.push(lib.key);
+            }
+        }));
+        return failed;
+    },
+    
+    /**
      * Show export modal
      */
     showModal: function() {
@@ -146,6 +219,11 @@ const ExportDashboard = {
             // Check if photos are present
             const hasPhotos = typeof PhotoStore !== 'undefined' && PhotoStore.hasPhotos();
             
+            // Pack libraries into the ZIP so the dashboard works offline
+            this.updateProgress(52, 'Bundling map libraries for offline use...');
+            const hasParcelData = BuilderState.parcelData && BuilderState.parcelData.features.length > 0;
+            const failedLibs = await this.bundleLibraries(dashboard, hasParcelData);
+            
             // Collect referenced images from visible features (for export filtering)
             let referencedImages = [];
             if (hasPhotos) {
@@ -214,7 +292,10 @@ const ExportDashboard = {
                 const photoMsg = hasPhotos && referencedImages.length > 0 
                     ? ` Includes ${referencedImages.length} photos.` 
                     : '';
-                alert(`Dashboard exported successfully!${photoMsg} Extract the ZIP and open index.html in a browser.`);
+                const libMsg = failedLibs.length
+                    ? ` Note: ${failedLibs.length} map librar${failedLibs.length === 1 ? 'y' : 'ies'} could not be downloaded and will load from the internet.`
+                    : '';
+                alert(`Dashboard exported successfully!${photoMsg}${libMsg} Extract the ZIP and open index.html in a browser.`);
             }, 500);
             
         } catch (error) {
@@ -838,16 +919,16 @@ var style_parcels = new ol.style.Style({
         <title>${title}</title>
         
         <!-- OpenLayers CSS -->
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@v7.4.0/ol.css">
+        <link rel="stylesheet" href="${this.libSrc('olCss')}">
         
         <!-- Layer Switcher CSS -->
-        <link rel="stylesheet" href="https://unpkg.com/ol-layerswitcher@4.1.1/dist/ol-layerswitcher.css">
+        <link rel="stylesheet" href="${this.libSrc('layerSwitcherCss')}">
         
         <!-- FontAwesome -->
-        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+        <link rel="stylesheet" href="${this.libSrc('fontAwesomeCss')}">
         
         <!-- SheetJS for Excel export -->
-        <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+        <script src="${this.libSrc('xlsx')}"></script>
         
         <!-- Dashboard CSS -->
         <link rel="stylesheet" href="css/dashboard.css">
@@ -967,11 +1048,11 @@ var style_parcels = new ol.style.Style({
         </div>
         
         <!-- Scripts -->
-        <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.0/proj4.min.js"></script>
+        <script src="${this.libSrc('proj4')}"></script>
         <script>proj4.defs('EPSG:3857','+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +wktext +no_defs');</script>
-        <script src="https://cdn.jsdelivr.net/npm/ol@v7.4.0/dist/ol.js"></script>
-        <script src="https://unpkg.com/ol-layerswitcher@4.1.1/dist/ol-layerswitcher.js"></script>
-        ${hasParcels ? '<script src="https://cdn.jsdelivr.net/npm/@turf/turf@6/turf.min.js"></script>' : ''}
+        <script src="${this.libSrc('ol')}"></script>
+        <script src="${this.libSrc('layerSwitcher')}"></script>
+        ${hasParcels ? `<script src="${this.libSrc('turf')}"></script>` : ''}
         
         <!-- Functions -->
         <script src="resources/functions.js"></script>
@@ -3718,7 +3799,9 @@ INSTRUCTIONS
 REQUIREMENTS
 ------------
 - Modern web browser (Chrome, Firefox, Edge, Safari)
-- Internet connection (for loading map tiles and libraries)
+- Internet connection for the basemap imagery/tiles only.
+  Map libraries are included in resources/lib/, so the dashboard
+  itself loads without any other downloads.
 
 CONTENTS
 --------
@@ -3726,7 +3809,7 @@ CONTENTS
 - css/                : Stylesheet files
 - layers/             : GeoJSON layer data
 - styles/             : Layer style definitions
-- resources/          : JavaScript files
+- resources/          : JavaScript files (resources/lib/ = map libraries)
 
 FEATURES
 --------
