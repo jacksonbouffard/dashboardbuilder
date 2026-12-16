@@ -13,6 +13,9 @@ This is a no-code, no-backend web application that allows technical staff to cre
    - **Watershed Boundary** - Polygon layer with watershed extent
    - Streams and municipalities are **auto-fetched** from PA state services
 
+   - Project Points can also be a **ZIP with photos**: `points.geojson` + `images/` at the ZIP root.
+     Build it from a feature class with attachments using `tools/export_projects_zip.py` (ArcGIS Pro).
+
 2. **Map Fields** - Map your source data fields to the standardized dashboard fields:
    - `Project_Type`
    - `Landowner`
@@ -65,6 +68,8 @@ universaldashboard/
 │   ├── builder-core.js    # File upload and state management
 │   ├── preview-mode.js    # Map preview functionality
 │   └── export-dashboard.js # ZIP export generation
+├── tools/
+│   └── export_projects_zip.py # ArcGIS Pro: feature class + attachments -> projects ZIP
 ├── resources/          # OpenLayers and other libraries
 └── webfonts/           # FontAwesome fonts
 ```
