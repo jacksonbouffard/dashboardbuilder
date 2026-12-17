@@ -46,10 +46,13 @@ The viewer uses the builder's dashboard code (`builder/js/`), so publish both fo
 
 ## Dashboard features
 
-- Satellite/street basemaps and layer switcher
+- Base maps (Google Satellite, Esri World Imagery, USGS Imagery Topo, USGS Topo, OpenStreetMap) and overlays (roads, place names & boundaries)
 - Filtering sidebar (project type, municipality, watershed, priority, ID and landowner search, has photos)
-- Feature counter with download of visible projects
+- Project panel: sortable list of visible projects (click to zoom) and a summary of counts by type, municipality, watershed and priority (click to filter)
 - Popups with photo carousel
+- Measure distance and area; scale bar and coordinates readout
+- Print / save as PDF (letter landscape with title, date, legend, scale bar and north arrow)
+- Feature counter with download of visible projects
 - Map libraries are included (viewer: `viewer/lib/`; standalone ZIP: packed in), so only basemap tiles need internet. The Excel download loads SheetJS from its CDN.
 
 ## Project structure

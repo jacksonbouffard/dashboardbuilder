@@ -2752,6 +2752,166 @@ li.layer-switcher-base-group > label {
     display: none;
 }
 
+/* Print button (below the measure tool) */
+.print-control {
+    position: absolute;
+    top: 220px;
+    right: 10px;
+    background: none;
+    padding: 0;
+}
+
+.print-control button {
+    box-sizing: border-box;
+    width: 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 0;
+    background: #f8f8f8;
+    color: #444;
+    border: 2px solid #0056b3;
+    border-radius: 4px;
+    font-size: 18px;
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+.print-control button:hover {
+    background: #e8f1fa;
+    color: #0056b3;
+}
+
+/* Print layout: letter landscape. Shown on screen while the print dialog
+   is open, with a button to close it if the browser doesn't report back. */
+@page {
+    size: letter landscape;
+    margin: 0.4in;
+}
+
+#print-header,
+#print-footer {
+    display: none;
+}
+
+html:has(body.print-mode),
+body.print-mode {
+    height: auto;
+    overflow: visible;
+    background: #fff;
+}
+
+body.print-mode > *:not(#map):not(#print-header):not(#print-footer) {
+    display: none !important;
+}
+
+body.print-mode #print-header,
+body.print-mode #print-footer {
+    display: flex;
+    width: 980px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    color: #222;
+}
+
+body.print-mode #print-header {
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 8px;
+    border-bottom: 3px solid #0056b3;
+    margin-bottom: 8px;
+}
+
+#print-header h1 {
+    margin: 0;
+    font-size: 20px;
+    color: #0056b3;
+}
+
+#print-header p {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: #555;
+}
+
+.print-close {
+    padding: 6px 12px;
+    border: 1px solid #0056b3;
+    border-radius: 4px;
+    background: #fff;
+    color: #0056b3;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+body.print-mode #map {
+    position: relative;
+    flex: none;
+    border: 1px solid #555;
+}
+
+body.print-mode #map > *:not(.ol-viewport),
+body.print-mode #popup,
+body.print-mode .ol-control:not(.map-info-bar),
+body.print-mode .coord-readout {
+    display: none !important;
+}
+
+body.print-mode #print-footer {
+    gap: 24px;
+    justify-content: space-between;
+    margin-top: 8px;
+    font-size: 12px;
+}
+
+.print-legend h2 {
+    margin: 0 0 4px;
+    font-size: 13px;
+    color: #0056b3;
+}
+
+.print-legend-content {
+    column-count: 3;
+    column-gap: 24px;
+}
+
+.print-legend-content > * {
+    break-inside: avoid;
+}
+
+.print-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    text-align: right;
+    max-width: 280px;
+    color: #555;
+}
+
+.print-meta p {
+    margin: 0;
+    font-size: 11px;
+}
+
+@media screen {
+    body.print-mode {
+        padding: 20px;
+    }
+}
+
+@media print {
+    .print-close {
+        display: none !important;
+    }
+    body.print-mode {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}
+
 /* Project list panel */
 .project-panel {
     position: absolute;
@@ -3434,8 +3594,9 @@ function initMap() {
     // Project list panel
     initProjectPanel();
     
-    // Measure tool and draggable legend
+    // Measure tool, print button and draggable legend
     installMeasureTool(map, { top: '160px' });
+    initPrintControl();
     makePanelDraggable(document.getElementById('map-legend'), document.querySelector('#map-legend .map-legend-header'));
     
     // Update feature counter
@@ -3659,6 +3820,123 @@ function zoomToProject(feature) {
     view.animate({ center: coordinate, zoom: Math.max(view.getZoom(), 16), duration: 400 });
     showPopup(feature, coordinate);
     if (typeof highlightParcelAtPoint === 'function') highlightParcelAtPoint(feature);
+}
+
+// ========================================
+// PRINT / SAVE AS PDF
+// ========================================
+
+// Map size on a letter landscape page (CSS px at 96/in): 10.2in wide after
+// 0.4in margins, leaving room for the header and footer
+var PRINT_MAP_SIZE = [980, 540];
+var printState = null;
+
+function initPrintControl() {
+    var element = document.createElement('div');
+    element.className = 'print-control ol-unselectable ol-control';
+    element.innerHTML = '<button type="button" title="Print or save as PDF" aria-label="Print or save as PDF">' +
+        '<i class="fas fa-print"></i></button>';
+    element.querySelector('button').addEventListener('click', printMap);
+    map.addControl(new ol.control.Control({ element: element }));
+}
+
+function buildPrintSheet() {
+    var mapEl = document.getElementById('map');
+    var header = document.getElementById('print-header');
+    if (!header) {
+        header = document.createElement('div');
+        header.id = 'print-header';
+        document.body.insertBefore(header, document.body.firstChild);
+    }
+    var footer = document.getElementById('print-footer');
+    if (!footer) {
+        footer = document.createElement('div');
+        footer.id = 'print-footer';
+        mapEl.insertAdjacentElement('afterend', footer);
+    }
+    
+    var features = lyr_project_points.getSource().getFeatures();
+    var visible = features.filter(function(f) { return !f.get('_hidden'); }).length;
+    var titleEl = document.querySelector('.counter-title');
+    
+    header.innerHTML = '';
+    var titleBox = document.createElement('div');
+    var h1 = document.createElement('h1');
+    h1.textContent = titleEl ? titleEl.textContent : document.title;
+    titleBox.appendChild(h1);
+    if (visible < features.length) {
+        var note = document.createElement('p');
+        note.className = 'print-filter-note';
+        note.textContent = 'Showing ' + visible + ' of ' + features.length + ' projects (filtered)';
+        titleBox.appendChild(note);
+    }
+    var date = document.createElement('p');
+    date.className = 'print-date';
+    date.textContent = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+    var closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'print-close';
+    closeBtn.textContent = 'Close print view';
+    closeBtn.addEventListener('click', endPrint);
+    header.appendChild(titleBox);
+    header.appendChild(date);
+    header.appendChild(closeBtn);
+    
+    footer.innerHTML = '';
+    var legend = document.createElement('div');
+    legend.className = 'print-legend';
+    legend.innerHTML = '<h2>Legend</h2><div class="print-legend-content">' + legendHTML + '</div>';
+    var meta = document.createElement('div');
+    meta.className = 'print-meta';
+    meta.innerHTML = '<svg class="print-north" width="34" height="46" viewBox="0 0 34 46" role="img" aria-label="North">' +
+        '<polygon points="17,2 29,34 17,27 5,34" fill="#333"/>' +
+        '<text x="17" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="#333">N</text></svg>';
+    var attribution = document.querySelector('.attribution-text');
+    if (attribution) {
+        var credit = document.createElement('p');
+        credit.textContent = attribution.textContent;
+        meta.appendChild(credit);
+    }
+    footer.appendChild(legend);
+    footer.appendChild(meta);
+}
+
+function printMap() {
+    if (printState) return;
+    var mapEl = document.getElementById('map');
+    var view = map.getView();
+    printState = { extent: view.calculateExtent(map.getSize()), center: view.getCenter(), zoom: view.getZoom() };
+    
+    buildPrintSheet();
+    document.body.classList.add('print-mode');
+    mapEl.style.width = PRINT_MAP_SIZE[0] + 'px';
+    mapEl.style.height = PRINT_MAP_SIZE[1] + 'px';
+    map.updateSize();
+    view.fit(printState.extent, { size: PRINT_MAP_SIZE });
+    
+    // Print once the map (and basemap tiles) have drawn at the new size
+    var started = false;
+    function startPrint() {
+        if (started || !printState) return;
+        started = true;
+        window.addEventListener('afterprint', endPrint, { once: true });
+        window.print();
+    }
+    map.once('rendercomplete', function() { setTimeout(startPrint, 200); });
+    setTimeout(startPrint, 5000);  // slow or offline tiles
+    map.render();
+}
+
+function endPrint() {
+    if (!printState) return;
+    var mapEl = document.getElementById('map');
+    document.body.classList.remove('print-mode');
+    mapEl.style.width = '';
+    mapEl.style.height = '';
+    map.updateSize();
+    map.getView().setCenter(printState.center);
+    map.getView().setZoom(printState.zoom);
+    printState = null;
 }
 
 // Scale bar and coordinates readout (bottom right). The readout follows
