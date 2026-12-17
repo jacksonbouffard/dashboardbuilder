@@ -547,11 +547,13 @@ var lyr_USGSImageryTopo = new ol.layer.Tile({
     })
 });
 
-// Overlays (can be combined with any base map)
+// Overlays (can be combined with any base map). zIndex 100 draws them
+// above the watershed data; measurements (10000) stay on top.
 var lyr_ReferenceLayer = new ol.layer.Tile({
     'title': 'Roads',
     'opacity': 1.000000,
     visible: false,
+    zIndex: 100,
     source: new ol.source.XYZ({
         attributions: 'Tiles © Esri',
         url: 'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}'
@@ -561,6 +563,7 @@ var lyr_ReferenceLayer = new ol.layer.Tile({
 var lyr_PlaceLabels = new ol.layer.Tile({
     'title': 'Place Names & Boundaries',
     visible: false,
+    zIndex: 100,
     source: new ol.source.XYZ({
         attributions: 'Tiles © Esri',
         url: 'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'
@@ -732,7 +735,8 @@ var watershedGroup = new ol.layer.Group({
     layers: [lyr_streams, lyr_watershed_boundary, ${hasMunicipalities ? 'lyr_municipalities, ' : ''}${hasParcels ? 'lyr_parcels, lyr_parcel_highlight, ' : ''}lyr_project_points]
 });
 
-var layersList = [basemapGroup, overlayGroup, watershedGroup];
+// Overlays last so they list first in the layer switcher (it shows top layers first)
+var layersList = [basemapGroup, watershedGroup, overlayGroup];
 
 // ========================================
 // FIELD CONFIGURATION
