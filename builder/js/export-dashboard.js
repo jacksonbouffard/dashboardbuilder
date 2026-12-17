@@ -3708,10 +3708,21 @@ function initMap() {
     initialExtent = extent;
     map.getView().fit(extent, { padding: [50, 50, 50, 50] });
     
-    // Builder preview keeps the view when it redraws after a style change
-    if (window.DASHBOARD_INITIAL_VIEW && window.DASHBOARD_INITIAL_VIEW.center) {
-        map.getView().setCenter(window.DASHBOARD_INITIAL_VIEW.center);
-        map.getView().setZoom(window.DASHBOARD_INITIAL_VIEW.zoom);
+    // Builder preview keeps the view and visible layers when it redraws
+    // after a style change
+    var initialState = window.DASHBOARD_INITIAL_VIEW;
+    if (initialState && initialState.center) {
+        map.getView().setCenter(initialState.center);
+        map.getView().setZoom(initialState.zoom);
+    }
+    if (initialState && initialState.layers) {
+        map.getLayers().forEach(function walk(layer) {
+            var title = layer.get('title');
+            if (title && Object.prototype.hasOwnProperty.call(initialState.layers, title)) {
+                layer.setVisible(initialState.layers[title]);
+            }
+            if (layer.getLayers) layer.getLayers().forEach(walk);
+        });
     }
     
     // Add layer switcher
@@ -5076,8 +5087,11 @@ function initLegend() {
     // Build legend content
     updateLegendContent();
     
-    // "Show legend on map" option from the builder
-    if (${this.getShowMapLegend() ? 'true' : 'false'}) {
+    // "Show legend on map" option from the builder (the preview carries over
+    // whether the legend was open when it redraws)
+    var legendState = window.DASHBOARD_INITIAL_VIEW && window.DASHBOARD_INITIAL_VIEW.legend;
+    var showLegend = typeof legendState === 'boolean' ? legendState : ${this.getShowMapLegend() ? 'true' : 'false'};
+    if (showLegend) {
         legendVisible = true;
         toggleLegend(true);
         if (toggleBtn) toggleBtn.classList.add('active');
