@@ -1115,6 +1115,18 @@ var style_parcels = new ol.style.Style({
                     <!-- Populated dynamically -->
                 </div>
             </div>
+            
+            <!-- Project list -->
+            <div id="project-panel" class="project-panel hidden" role="dialog" aria-labelledby="project-panel-title">
+                <div class="project-panel-header">
+                    <span id="project-panel-title" class="project-panel-title">Projects</span>
+                    <span id="project-panel-count" class="project-panel-count"></span>
+                    <button id="project-panel-close" class="project-panel-close" aria-label="Close">&times;</button>
+                </div>
+                <div class="project-panel-body">
+                    <div id="project-list" class="project-list"></div>
+                </div>
+            </div>
         </div>
         
         <!-- Feature Counter -->
@@ -1209,6 +1221,9 @@ var style_parcels = new ol.style.Style({
             </div>
             <div class="control-btn-wrapper">
                 <button id="legend-toggle-btn" class="utility-bar-toggle" title="Toggle legend"><i class="fas fa-list-alt"></i></button>
+            </div>
+            <div class="control-btn-wrapper">
+                <button id="project-panel-btn" class="utility-bar-toggle" title="Project list" aria-controls="project-panel"><i class="fas fa-table"></i></button>
             </div>
         </div>
         
@@ -2649,7 +2664,22 @@ li.layer-switcher-base-group > label {
     },
     
     /**
-     * CSS for map extras: scale bar and coordinates
+     * Project list columns: ID, type, landowner, municipality (when mapped)
+     */
+    getProjectListColumns: function() {
+        const mapped = key => BuilderState.fieldMappings && BuilderState.fieldMappings[key];
+        const columns = [
+            { key: 'ID', label: 'ID' },
+            { key: 'Project_Type', label: 'Type' },
+            { key: 'Landowner', label: 'Landowner' },
+            { key: 'Municipality', label: 'Municipality' },
+            { key: 'Priority', label: 'Priority' }
+        ].filter(col => mapped(col.key));
+        return columns.length ? columns : [{ key: 'Project_Type', label: 'Type' }];
+    },
+    
+    /**
+     * CSS for map extras: scale bar, coordinates, project panel
      */
     generateMapExtrasCSS: function() {
         return `
@@ -2693,6 +2723,129 @@ li.layer-switcher-base-group > label {
 
 .coord-readout:empty {
     display: none;
+}
+
+/* Project list panel */
+.project-panel {
+    position: absolute;
+    top: 10px;
+    left: 70px;
+    width: 420px;
+    max-width: calc(100vw - 90px);
+    max-height: calc(100vh - 200px);
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border: 2px solid #0056b3;
+    border-radius: 8px;
+    box-shadow: 0 3px 15px rgba(0, 0, 0, 0.25);
+    z-index: 95;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+.project-panel.hidden {
+    display: none;
+}
+
+.project-panel-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    background: #0056b3;
+    color: #fff;
+}
+
+.project-panel-title {
+    font-weight: 600;
+    font-size: 14px;
+}
+
+.project-panel-count {
+    flex: 1;
+    font-size: 12px;
+    opacity: 0.85;
+}
+
+.project-panel-close {
+    background: none;
+    border: none;
+    font-size: 20px;
+    color: #fff;
+    cursor: pointer;
+    padding: 0;
+    line-height: 1;
+    opacity: 0.8;
+}
+
+.project-panel-close:hover {
+    opacity: 1;
+}
+
+.project-panel-body {
+    overflow: auto;
+    flex: 1;
+}
+
+.project-list table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.project-list th {
+    position: sticky;
+    top: 0;
+    background: #f1f5f9;
+    text-align: left;
+    padding: 0;
+    border-bottom: 1px solid #d0d7de;
+    z-index: 1;
+}
+
+.project-list th button {
+    width: 100%;
+    padding: 8px 10px;
+    background: none;
+    border: none;
+    font: inherit;
+    font-weight: 600;
+    color: #333;
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.project-list th button:hover {
+    background: #e2e8f0;
+}
+
+.project-list th button .sort-arrow {
+    color: #0056b3;
+    margin-left: 4px;
+}
+
+.project-list td {
+    padding: 7px 10px;
+    border-bottom: 1px solid #eef1f4;
+    vertical-align: top;
+}
+
+.project-list tbody tr {
+    cursor: pointer;
+}
+
+.project-list tbody tr:hover,
+.project-list tbody tr:focus {
+    background: #e8f1fa;
+    outline: none;
+}
+
+.project-list-empty {
+    padding: 16px;
+    color: #666;
+    font-size: 13px;
 }
 `;
     },
@@ -3148,12 +3301,137 @@ function initMap() {
     // Scale bar and coordinates
     initMapInfo();
     
+    // Project list panel
+    initProjectPanel();
+    
     // Measure tool and draggable legend
     installMeasureTool(map, { top: '160px' });
     makePanelDraggable(document.getElementById('map-legend'), document.querySelector('#map-legend .map-legend-header'));
     
     // Update feature counter
     updateFeatureCounter();
+}
+
+// ========================================
+// PROJECT PANEL
+// ========================================
+
+// Columns shown: dashboard fields that are mapped in the builder
+var PROJECT_COLUMNS = ${JSON.stringify(this.getProjectListColumns())};
+var projectSort = { key: PROJECT_COLUMNS[0].key, dir: 1 };
+
+function initProjectPanel() {
+    var panel = document.getElementById('project-panel');
+    var toggleBtn = document.getElementById('project-panel-btn');
+    if (!panel || !toggleBtn) return;
+    toggleBtn.addEventListener('click', function() {
+        setProjectPanelOpen(panel.classList.contains('hidden'));
+    });
+    document.getElementById('project-panel-close').addEventListener('click', function() {
+        setProjectPanelOpen(false);
+    });
+    makePanelDraggable(panel, panel.querySelector('.project-panel-header'));
+}
+
+function setProjectPanelOpen(open) {
+    var panel = document.getElementById('project-panel');
+    panel.classList.toggle('hidden', !open);
+    document.getElementById('project-panel-btn').classList.toggle('active', open);
+    if (open) refreshProjectPanel();
+}
+
+function visibleProjects() {
+    return lyr_project_points.getSource().getFeatures().filter(function(f) {
+        return !f.get('_hidden');
+    });
+}
+
+function refreshProjectPanel() {
+    var panel = document.getElementById('project-panel');
+    if (!panel || panel.classList.contains('hidden')) return;
+    var features = visibleProjects();
+    var total = lyr_project_points.getSource().getFeatures().length;
+    document.getElementById('project-panel-count').textContent =
+        features.length === total ? total + ' projects' : features.length + ' of ' + total + ' projects';
+    renderProjectList(features);
+}
+
+function compareValues(a, b) {
+    var emptyA = a === null || a === undefined || a === '';
+    var emptyB = b === null || b === undefined || b === '';
+    if (emptyA || emptyB) return emptyA === emptyB ? 0 : (emptyA ? 1 : -1);  // blanks last
+    var numA = Number(a), numB = Number(b);
+    if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
+    return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+}
+
+function renderProjectList(features) {
+    var container = document.getElementById('project-list');
+    container.innerHTML = '';
+    if (features.length === 0) {
+        var empty = document.createElement('div');
+        empty.className = 'project-list-empty';
+        empty.textContent = 'No projects match the current filters.';
+        container.appendChild(empty);
+        return;
+    }
+    
+    var sorted = features.slice().sort(function(fa, fb) {
+        var result = compareValues(fa.get(projectSort.key), fb.get(projectSort.key));
+        return result * projectSort.dir;
+    });
+    
+    var table = document.createElement('table');
+    var head = table.createTHead().insertRow();
+    PROJECT_COLUMNS.forEach(function(col) {
+        var th = document.createElement('th');
+        th.setAttribute('scope', 'col');
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = col.label;
+        if (projectSort.key === col.key) {
+            th.setAttribute('aria-sort', projectSort.dir === 1 ? 'ascending' : 'descending');
+            var arrow = document.createElement('span');
+            arrow.className = 'sort-arrow';
+            arrow.textContent = projectSort.dir === 1 ? '\u25B2' : '\u25BC';
+            btn.appendChild(arrow);
+        }
+        btn.addEventListener('click', function() {
+            projectSort = { key: col.key, dir: projectSort.key === col.key ? -projectSort.dir : 1 };
+            renderProjectList(features);
+        });
+        th.appendChild(btn);
+        head.appendChild(th);
+    });
+    
+    var body = table.createTBody();
+    sorted.forEach(function(feature) {
+        var row = body.insertRow();
+        row.tabIndex = 0;
+        PROJECT_COLUMNS.forEach(function(col) {
+            var value = feature.get(col.key);
+            row.insertCell().textContent = value === null || value === undefined ? '' : String(value);
+        });
+        row.addEventListener('click', function() { zoomToProject(feature); });
+        row.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                zoomToProject(feature);
+            }
+        });
+    });
+    container.appendChild(table);
+}
+
+function zoomToProject(feature) {
+    var geometry = feature.getGeometry();
+    var coordinate = geometry.getType() === 'Point'
+        ? geometry.getCoordinates()
+        : ol.extent.getCenter(geometry.getExtent());
+    var view = map.getView();
+    view.animate({ center: coordinate, zoom: Math.max(view.getZoom(), 16), duration: 400 });
+    showPopup(feature, coordinate);
+    if (typeof highlightParcelAtPoint === 'function') highlightParcelAtPoint(feature);
 }
 
 // Scale bar and coordinates readout (bottom right). The readout follows
@@ -3763,6 +4041,9 @@ function updateFeatureCounter() {
     if (counterEl) {
         counterEl.innerHTML = '<span class="count">' + visible + '</span> of ' + total + ' projects';
     }
+    
+    // Keep the project panel in step with the filters
+    if (typeof refreshProjectPanel === 'function') refreshProjectPanel();
 }
 
 function initSidebarToggle() {
