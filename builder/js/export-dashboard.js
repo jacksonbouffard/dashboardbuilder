@@ -2933,8 +2933,9 @@ body.print-mode #print-footer {
     position: absolute;
     top: 10px;
     left: 70px;
-    width: 420px;
+    width: 420px;  /* fitted to the table when the list renders */
     max-width: calc(100vw - 90px);
+    transition: transform 0.3s ease;  /* same timing as the filter sidebar */
     max-height: calc(100vh - 200px);
     display: flex;
     flex-direction: column;
@@ -2949,6 +2950,12 @@ body.print-mode #print-footer {
 
 .project-panel.hidden {
     display: none;
+}
+
+/* Move clear of the filter sidebar (320px) when it opens */
+.project-panel.sidebar-open {
+    transform: translateX(320px);
+    max-width: calc(100vw - 410px);
 }
 
 .project-panel-header {
@@ -2995,6 +3002,10 @@ body.print-mode #print-footer {
     width: 100%;
     border-collapse: collapse;
     font-size: 13px;
+}
+
+.project-list td {
+    overflow-wrap: anywhere;
 }
 
 .project-list th {
@@ -3825,6 +3836,22 @@ function renderProjectList(features) {
         });
     });
     container.appendChild(table);
+    fitProjectPanelWidth(table);
+}
+
+// Size the panel to the table's full width (within limits; long values
+// wrap beyond that) so every column shows without sideways scrolling
+function fitProjectPanelWidth(table) {
+    var panel = document.getElementById('project-panel');
+    var body = panel.querySelector('.project-panel-body');
+    table.style.width = 'max-content';
+    var natural = table.offsetWidth;
+    table.style.width = '';
+    var scrollbar = body.offsetWidth - body.clientWidth;
+    var sidebarOffset = panel.classList.contains('sidebar-open') ? 320 : 0;
+    var max = Math.min(760, window.innerWidth - 90 - sidebarOffset);
+    var width = Math.max(340, Math.min(max, natural + scrollbar + 4));
+    panel.style.width = width + 'px';
 }
 
 function zoomToProject(feature) {
@@ -4152,6 +4179,8 @@ function initFilters() {
             document.getElementById('feature-counter').classList.remove('sidebar-open');
             var attrBox = document.getElementById('attribution-box');
             if (attrBox) attrBox.classList.remove('sidebar-open');
+            var projectPanel = document.getElementById('project-panel');
+            if (projectPanel) projectPanel.classList.remove('sidebar-open');
         });
     }
 }
@@ -4635,6 +4664,9 @@ function initSidebarToggle() {
         controls.classList.toggle('sidebar-open');
         featureCounter.classList.toggle('sidebar-open');
         if (attributionBox) attributionBox.classList.toggle('sidebar-open');
+        // The project panel slides over with the bar so it is never covered
+        var projectPanel = document.getElementById('project-panel');
+        if (projectPanel) projectPanel.classList.toggle('sidebar-open', !sidebar.classList.contains('collapsed'));
     });
 }
 
