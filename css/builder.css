@@ -371,6 +371,26 @@ body {
     cursor: not-allowed;
 }
 
+.settings-btn {
+    background: #fff;
+    color: #333;
+    border-color: #ced4da;
+}
+
+.settings-btn:hover {
+    background: #f1f3f5;
+}
+
+.settings-status {
+    width: 100%;
+    text-align: center;
+    margin-top: 10px;
+}
+
+.settings-status:empty {
+    display: none;
+}
+
 .clear-btn {
     background: #dc3545;
     color: white;

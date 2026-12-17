@@ -13,6 +13,11 @@ This is a no-code, no-backend web application that allows technical staff to cre
    - **Watershed Boundary** - Polygon layer with watershed extent
    - Streams and municipalities are **auto-fetched** from PA state services
 
+   - Project Points can also be a **ZIP bundle**: `points.geojson`, plus optional `images/` (photos)
+     and `watershed.geojson` (fills the Watershed Boundary slot too), all at the ZIP root.
+     Build it in ArcGIS Pro with `tools/export_projects_zip.py` (feature class with attachments +
+     watershed boundary). Large photos are scaled to 2560 px at high JPEG quality.
+
 2. **Map Fields** - Map your source data fields to the standardized dashboard fields:
    - `Project_Type`
    - `Landowner`
@@ -21,6 +26,10 @@ This is a no-code, no-backend web application that allows technical staff to cre
    - `Notes`
    - `Municipality`
    - `Watershed_Name`
+
+   - **Save Settings / Load Settings** - Save field mappings, title, description, symbology and parcel
+     links to a `.json` file and load it later to re-export without redoing setup. Load it before or
+     after the data; mappings are applied once project points are uploaded.
 
 3. **Preview** - Click "Preview Dashboard" to see the interactive map with:
    - Filtering sidebar (Project Type, Municipality, Watershed, Search)
@@ -51,7 +60,7 @@ The exported dashboard includes:
 - ✓ Feature counter
 - ✓ Popup information
 - ✓ Zoom controls
-- ✓ Fully self-contained (loads libraries from CDN)
+- ✓ Fully self-contained: map libraries are packed into the ZIP, so only basemap tiles need internet
 
 ## Project Structure
 
@@ -63,8 +72,12 @@ universaldashboard/
 │   └── preview.css     # Preview mode styles
 ├── js/
 │   ├── builder-core.js    # File upload and state management
+│   ├── settings-io.js     # Save/load builder settings
+│   ├── photo-store.js     # Photos from the project ZIP
 │   ├── preview-mode.js    # Map preview functionality
 │   └── export-dashboard.js # ZIP export generation
+├── tools/
+│   └── export_projects_zip.py # ArcGIS Pro: feature class + attachments -> projects ZIP
 ├── resources/          # OpenLayers and other libraries
 └── webfonts/           # FontAwesome fonts
 ```
@@ -83,5 +96,5 @@ universaldashboard/
 - Uses JSZip for export functionality
 - Streams fetched from PA DEP ArcGIS service
 - Municipalities fetched from PennDOT ArcGIS service
-- Exported dashboards load OpenLayers from CDN
+- Exported dashboards bundle OpenLayers and other libraries (downloaded at export time; falls back to CDN links if a download fails)
 - All processing happens client-side

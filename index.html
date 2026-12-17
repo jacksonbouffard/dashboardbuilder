@@ -52,7 +52,7 @@
                         <div class="upload-icon"><i class="fas fa-map-marker-alt"></i></div>
                         <div class="upload-label">
                             <strong>Project Points</strong>
-                            <span class="upload-hint">Point layer (.geojson) or ZIP bundle with photos</span>
+                            <span class="upload-hint">Point layer (.geojson) or ZIP bundle (points + optional photos and watershed boundary)</span>
                         </div>
                         <input type="file" id="projects-file" accept=".geojson,.json,.zip" class="file-input">
                         <label for="projects-file" class="file-label">Choose File</label>
@@ -196,10 +196,18 @@
                     <button id="preview-btn" class="action-btn preview-btn" disabled>
                         <i class="fas fa-eye"></i> Preview Dashboard
                     </button>
+                    <button type="button" class="action-btn settings-btn save-settings-btn" title="Save field mappings, title and symbology to a file">
+                        <i class="fas fa-save"></i> Save Settings
+                    </button>
+                    <label for="settings-file" class="action-btn settings-btn" title="Load a saved settings file">
+                        <i class="fas fa-folder-open"></i> Load Settings
+                    </label>
+                    <input type="file" id="settings-file" accept=".json,application/json" hidden>
                     <button id="clear-btn" class="action-btn clear-btn">
                         <i class="fas fa-trash-alt"></i> Clear All
                     </button>
                 </div>
+                <div class="file-status settings-status" id="settings-status"></div>
             </div>
         </div>
         
@@ -250,6 +258,9 @@
                         </button>
                         <button id="export-dashboard-btn" class="export-btn" title="Export complete dashboard package">
                             <i class="fas fa-box"></i> Export
+                        </button>
+                        <button type="button" class="export-btn save-settings-btn" title="Save field mappings, title and symbology to a file">
+                            <i class="fas fa-save"></i> Settings
                         </button>
                     </div>
                 </div>
@@ -651,6 +662,7 @@
         <!-- Builder Scripts -->
         <script src="js/photo-store.js"></script>
         <script src="js/builder-core.js"></script>
+        <script src="js/settings-io.js"></script>
         <script src="js/preview-mode.js"></script>
         <script src="js/export-dashboard.js"></script>
     </body>
