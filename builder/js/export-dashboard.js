@@ -1181,6 +1181,54 @@ var style_parcels = new ol.style.Style({
             </div>
         </div>
         
+        <!-- Print options -->
+        <div id="print-modal" class="modal hidden" role="dialog" aria-labelledby="print-modal-title">
+            <div class="modal-content print-modal-content">
+                <div class="modal-header">
+                    <h3 id="print-modal-title">Print or Save as PDF</h3>
+                    <button class="modal-close" aria-label="Close">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="download-config">
+                        <label for="print-title">Title:</label>
+                        <input type="text" id="print-title" class="download-input">
+                    </div>
+                    <div class="download-config">
+                        <label for="print-subtitle">Subtitle (optional):</label>
+                        <input type="text" id="print-subtitle" class="download-input" placeholder="e.g. Prepared for the township board">
+                    </div>
+                    <div class="print-options-row">
+                        <div class="download-config">
+                            <label for="print-paper">Paper:</label>
+                            <select id="print-paper" class="download-select">
+                                <option value="letter">Letter (8.5 x 11 in)</option>
+                                <option value="tabloid">Tabloid (11 x 17 in)</option>
+                            </select>
+                        </div>
+                        <div class="download-config">
+                            <label for="print-orientation">Orientation:</label>
+                            <select id="print-orientation" class="download-select">
+                                <option value="landscape">Landscape</option>
+                                <option value="portrait">Portrait</option>
+                            </select>
+                        </div>
+                    </div>
+                    <fieldset class="print-checks">
+                        <legend>Include</legend>
+                        <label><input type="checkbox" id="print-legend" checked> Legend</label>
+                        <label><input type="checkbox" id="print-scale" checked> Scale bar and north arrow</label>
+                        <label><input type="checkbox" id="print-date" checked> Date</label>
+                        <label><input type="checkbox" id="print-attribution" checked> Attribution</label>
+                    </fieldset>
+                    <p class="print-hint">The map prints as currently shown, sized to one page. Choose "Save as PDF" in the print dialog for a PDF.</p>
+                </div>
+                <div class="modal-footer">
+                    <button id="print-cancel-btn" class="modal-btn cancel-btn">Cancel</button>
+                    <button id="print-confirm-btn" class="modal-btn confirm-btn"><i class="fas fa-print"></i> Print</button>
+                </div>
+            </div>
+        </div>
+        
         <!-- Filter Sidebar -->
         <div id="utility-bar" class="utility-bar collapsed">
             <div class="utility-bar-header">
@@ -2800,49 +2848,96 @@ li.layer-switcher-base-group > label {
     color: #0056b3;
 }
 
-/* Print layout: letter landscape. Shown on screen while the print dialog
-   is open, with a button to close it if the browser doesn't report back. */
-@page {
-    size: letter landscape;
-    margin: 0.4in;
+/* Print options dialog */
+.print-modal-content {
+    max-width: 460px;
 }
 
+.print-options-row {
+    display: flex;
+    gap: 12px;
+}
+
+.print-options-row .download-config {
+    flex: 1;
+}
+
+.print-checks {
+    margin: 4px 0 10px;
+    padding: 8px 12px;
+    border: 1px solid #dee2e6;
+    border-radius: 4px;
+}
+
+.print-checks legend {
+    padding: 0 4px;
+    font-weight: 600;
+    font-size: 13px;
+}
+
+.print-checks label {
+    display: block;
+    margin: 4px 0;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.print-hint {
+    margin: 0;
+    font-size: 12px;
+    color: #666;
+}
+
+/* Print layout: the body becomes one page-sized box (size set from the
+   options); header and footer take their natural height and the map fills
+   the rest, so the sheet always fits on a single page. */
 #print-header,
 #print-footer {
     display: none;
 }
 
-html:has(body.print-mode),
-body.print-mode {
+html:has(body.print-mode) {
     height: auto;
-    overflow: visible;
+    overflow: hidden;
     background: #fff;
+}
+
+body.print-mode {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    color: #222;
 }
 
 body.print-mode > *:not(#map):not(#print-header):not(#print-footer) {
     display: none !important;
 }
 
-body.print-mode #print-header,
-body.print-mode #print-footer {
-    display: flex;
-    width: 980px;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-    color: #222;
-}
-
 body.print-mode #print-header {
+    display: flex;
+    flex: none;
     align-items: flex-end;
     justify-content: space-between;
     gap: 16px;
-    padding-bottom: 8px;
+    padding-bottom: 6px;
     border-bottom: 3px solid #0056b3;
     margin-bottom: 8px;
+}
+
+body.print-mode #print-header.print-empty {
+    display: none;
+}
+
+.print-title-box {
+    min-width: 0;
 }
 
 #print-header h1 {
     margin: 0;
     font-size: 20px;
+    line-height: 1.2;
     color: #0056b3;
 }
 
@@ -2852,7 +2947,18 @@ body.print-mode #print-header {
     color: #555;
 }
 
+#print-header .print-subtitle {
+    font-size: 13px;
+    color: #333;
+}
+
+.print-date {
+    flex: none;
+    white-space: nowrap;
+}
+
 .print-close {
+    flex: none;
     padding: 6px 12px;
     border: 1px solid #0056b3;
     border-radius: 4px;
@@ -2864,22 +2970,36 @@ body.print-mode #print-header {
 
 body.print-mode #map {
     position: relative;
-    flex: none;
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100% !important;
+    height: auto !important;
     border: 1px solid #555;
 }
 
 body.print-mode #map > *:not(.ol-viewport),
 body.print-mode #popup,
 body.print-mode .ol-control:not(.map-info-bar),
-body.print-mode .coord-readout {
+body.print-mode .coord-readout,
+body.print-mode.print-no-scale .map-info-bar {
     display: none !important;
 }
 
 body.print-mode #print-footer {
+    display: flex;
+    flex: none;
     gap: 24px;
     justify-content: space-between;
+    align-items: flex-start;
+    max-height: 32%;
+    overflow: hidden;
     margin-top: 8px;
     font-size: 12px;
+}
+
+.print-legend {
+    flex: 1;
+    min-width: 0;
 }
 
 .print-legend h2 {
@@ -2889,7 +3009,7 @@ body.print-mode #print-footer {
 }
 
 .print-legend-content {
-    column-count: 3;
+    column-width: 180px;
     column-gap: 24px;
 }
 
@@ -2897,13 +3017,20 @@ body.print-mode #print-footer {
     break-inside: avoid;
 }
 
+.print-legend-more {
+    font-style: italic;
+    color: #666;
+    padding-top: 4px;
+}
+
 .print-meta {
     display: flex;
     flex-direction: column;
     align-items: flex-end;
     gap: 6px;
+    margin-left: auto;
     text-align: right;
-    max-width: 280px;
+    max-width: 260px;
     color: #555;
 }
 
@@ -2914,7 +3041,8 @@ body.print-mode #print-footer {
 
 @media screen {
     body.print-mode {
-        padding: 20px;
+        margin: 16px;
+        box-shadow: 0 0 0 16px #fff;
     }
 }
 
@@ -3869,9 +3997,13 @@ function zoomToProject(feature) {
 // PRINT / SAVE AS PDF
 // ========================================
 
-// Map size on a letter landscape page (CSS px at 96/in): 10.2in wide after
-// 0.4in margins, leaving room for the header and footer
-var PRINT_MAP_SIZE = [980, 540];
+// Printable area in inches (paper minus 0.4in margins, less a little slack
+// so rounding never spills onto a second page)
+var PRINT_PAPER = {
+    letter: { width: 11, height: 8.5, label: 'letter' },
+    tabloid: { width: 17, height: 11, label: 'ledger' }  // CSS name for 11 x 17
+};
+var PRINT_MARGIN_IN = 0.4;
 var printState = null;
 
 function initPrintControl() {
@@ -3879,11 +4011,44 @@ function initPrintControl() {
     element.className = 'print-control ol-unselectable ol-control';
     element.innerHTML = '<button type="button" title="Print or save as PDF" aria-label="Print or save as PDF">' +
         '<i class="fas fa-print"></i></button>';
-    element.querySelector('button').addEventListener('click', printMap);
+    element.querySelector('button').addEventListener('click', openPrintDialog);
     map.addControl(new ol.control.Control({ element: element }));
+    
+    var modal = document.getElementById('print-modal');
+    var titleInput = document.getElementById('print-title');
+    var titleEl = document.querySelector('.counter-title');
+    titleInput.value = titleEl ? titleEl.textContent : document.title;
+    if (!document.querySelector('.attribution-text')) {
+        document.getElementById('print-attribution').closest('label').style.display = 'none';
+    }
+    var close = function() { modal.classList.add('hidden'); };
+    modal.querySelector('.modal-close').addEventListener('click', close);
+    document.getElementById('print-cancel-btn').addEventListener('click', close);
+    document.getElementById('print-confirm-btn').addEventListener('click', function() {
+        close();
+        printMap({
+            title: titleInput.value.trim(),
+            subtitle: document.getElementById('print-subtitle').value.trim(),
+            paper: document.getElementById('print-paper').value,
+            orientation: document.getElementById('print-orientation').value,
+            legend: document.getElementById('print-legend').checked,
+            scale: document.getElementById('print-scale').checked,
+            date: document.getElementById('print-date').checked,
+            attribution: document.getElementById('print-attribution').checked
+        });
+    });
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape' && !modal.classList.contains('hidden')) close();
+    });
 }
 
-function buildPrintSheet() {
+function openPrintDialog() {
+    if (printState) return;
+    document.getElementById('print-modal').classList.remove('hidden');
+    document.getElementById('print-title').focus();
+}
+
+function buildPrintSheet(options) {
     var mapEl = document.getElementById('map');
     var header = document.getElementById('print-header');
     if (!header) {
@@ -3900,64 +4065,100 @@ function buildPrintSheet() {
     
     var features = lyr_project_points.getSource().getFeatures();
     var visible = features.filter(function(f) { return !f.get('_hidden'); }).length;
-    var titleEl = document.querySelector('.counter-title');
     
+    // Header: title, subtitle, filter note | date
     header.innerHTML = '';
     var titleBox = document.createElement('div');
-    var h1 = document.createElement('h1');
-    h1.textContent = titleEl ? titleEl.textContent : document.title;
-    titleBox.appendChild(h1);
+    titleBox.className = 'print-title-box';
+    if (options.title) {
+        var h1 = document.createElement('h1');
+        h1.textContent = options.title;
+        titleBox.appendChild(h1);
+    }
+    if (options.subtitle) {
+        var sub = document.createElement('p');
+        sub.className = 'print-subtitle';
+        sub.textContent = options.subtitle;
+        titleBox.appendChild(sub);
+    }
     if (visible < features.length) {
         var note = document.createElement('p');
-        note.className = 'print-filter-note';
         note.textContent = 'Showing ' + visible + ' of ' + features.length + ' projects (filtered)';
         titleBox.appendChild(note);
     }
-    var date = document.createElement('p');
-    date.className = 'print-date';
-    date.textContent = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+    header.appendChild(titleBox);
+    if (options.date) {
+        var date = document.createElement('p');
+        date.className = 'print-date';
+        date.textContent = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+        header.appendChild(date);
+    }
     var closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'print-close';
     closeBtn.textContent = 'Close print view';
     closeBtn.addEventListener('click', endPrint);
-    header.appendChild(titleBox);
-    header.appendChild(date);
     header.appendChild(closeBtn);
+    header.classList.toggle('print-empty', !options.title && !options.subtitle && !options.date && visible === features.length);
     
+    // Footer: legend | north arrow, attribution
     footer.innerHTML = '';
-    var legend = document.createElement('div');
-    legend.className = 'print-legend';
-    legend.innerHTML = '<h2>Legend</h2><div class="print-legend-content">' + legendHTML + '</div>';
-    var meta = document.createElement('div');
-    meta.className = 'print-meta';
-    meta.innerHTML = '<svg class="print-north" width="34" height="46" viewBox="0 0 34 46" role="img" aria-label="North">' +
-        '<polygon points="17,2 29,34 17,27 5,34" fill="#333"/>' +
-        '<text x="17" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="#333">N</text></svg>';
-    var attribution = document.querySelector('.attribution-text');
-    if (attribution) {
-        var credit = document.createElement('p');
-        credit.textContent = attribution.textContent;
-        meta.appendChild(credit);
+    if (options.legend) {
+        var legend = document.createElement('div');
+        legend.className = 'print-legend';
+        legend.innerHTML = '<h2>Legend</h2><div class="print-legend-content">' + legendHTML + '</div>';
+        footer.appendChild(legend);
     }
-    footer.appendChild(legend);
-    footer.appendChild(meta);
+    var attribution = options.attribution ? document.querySelector('.attribution-text') : null;
+    if (options.scale || attribution) {
+        var meta = document.createElement('div');
+        meta.className = 'print-meta';
+        if (options.scale) {
+            meta.innerHTML = '<svg class="print-north" width="30" height="42" viewBox="0 0 34 46" role="img" aria-label="North">' +
+                '<polygon points="17,2 29,34 17,27 5,34" fill="#333"/>' +
+                '<text x="17" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="#333">N</text></svg>';
+        }
+        if (attribution) {
+            var credit = document.createElement('p');
+            credit.textContent = attribution.textContent;
+            meta.appendChild(credit);
+        }
+        footer.appendChild(meta);
+    }
+    footer.style.display = footer.children.length ? '' : 'none';
 }
 
-function printMap() {
+function printMap(options) {
     if (printState) return;
     var mapEl = document.getElementById('map');
     var view = map.getView();
     printState = { extent: view.calculateExtent(map.getSize()), center: view.getCenter(), zoom: view.getZoom() };
     
-    buildPrintSheet();
-    document.body.classList.add('print-mode');
-    mapEl.style.width = PRINT_MAP_SIZE[0] + 'px';
-    mapEl.style.height = PRINT_MAP_SIZE[1] + 'px';
-    map.updateSize();
-    view.fit(printState.extent, { size: PRINT_MAP_SIZE });
+    // Page box = printable area; the map fills what the header and footer leave
+    var paper = PRINT_PAPER[options.paper] || PRINT_PAPER.letter;
+    var landscape = options.orientation !== 'portrait';
+    var pageW = (landscape ? paper.width : paper.height) - 2 * PRINT_MARGIN_IN;
+    var pageH = (landscape ? paper.height : paper.width) - 2 * PRINT_MARGIN_IN - 0.15;
+    var pageStyle = document.getElementById('print-page-style');
+    if (!pageStyle) {
+        pageStyle = document.createElement('style');
+        pageStyle.id = 'print-page-style';
+        document.head.appendChild(pageStyle);
+    }
+    pageStyle.textContent = '@page { size: ' + paper.label + ' ' + (landscape ? 'landscape' : 'portrait') +
+        '; margin: ' + PRINT_MARGIN_IN + 'in; }';
     
-    // Print once the map (and basemap tiles) have drawn at the new size
+    buildPrintSheet(options);
+    document.body.classList.add('print-mode');
+    document.body.classList.toggle('print-no-scale', !options.scale);
+    document.body.style.width = pageW + 'in';
+    document.body.style.height = pageH + 'in';
+    fitPrintFooter();
+    
+    map.updateSize();
+    view.fit(printState.extent, { size: map.getSize() });
+    
+    // Print once the map (and basemap tiles) have drawn at the page size
     var started = false;
     function startPrint() {
         if (started || !printState) return;
@@ -3970,12 +4171,37 @@ function printMap() {
     map.render();
 }
 
+// Keep the footer to at most 30% of the page: shrink the legend, then leave
+// out its last entries (with a note) if it still doesn't fit. Anything taller
+// would push part of the page onto a second sheet.
+function fitPrintFooter() {
+    var footer = document.getElementById('print-footer');
+    var content = footer && footer.querySelector('.print-legend-content');
+    if (!content) return;
+    var maxHeight = document.body.clientHeight * 0.3;
+    var zoom = 1;
+    while (footer.scrollHeight > maxHeight && zoom > 0.6) {
+        zoom = Math.round((zoom - 0.05) * 100) / 100;
+        content.style.zoom = zoom;
+    }
+    var removed = 0;
+    var note = null;
+    while (footer.scrollHeight > maxHeight && content.children.length > 1) {
+        if (note) note.remove();
+        content.lastElementChild.remove();
+        removed++;
+        note = document.createElement('div');
+        note.className = 'print-legend-more';
+        note.textContent = '+' + removed + ' more legend ' + (removed === 1 ? 'entry' : 'entries');
+        content.appendChild(note);
+    }
+}
+
 function endPrint() {
     if (!printState) return;
-    var mapEl = document.getElementById('map');
-    document.body.classList.remove('print-mode');
-    mapEl.style.width = '';
-    mapEl.style.height = '';
+    document.body.classList.remove('print-mode', 'print-no-scale');
+    document.body.style.width = '';
+    document.body.style.height = '';
     map.updateSize();
     map.getView().setCenter(printState.center);
     map.getView().setZoom(printState.zoom);
