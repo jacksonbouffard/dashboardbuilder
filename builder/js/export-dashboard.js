@@ -92,6 +92,10 @@ const ExportDashboard = {
         const title = BuilderState.dashboardConfig.title || 'watershed_dashboard';
         filename.value = title.toLowerCase().replace(/[^a-z0-9]+/g, '_');
         
+        const viewerUrl = document.getElementById('export-viewer-url');
+        if (viewerUrl) viewerUrl.textContent = this.getViewerUrl();
+        this.updateFormatOptions();
+        
         // Bind modal events
         this.bindModalEvents();
     },
@@ -117,10 +121,30 @@ const ExportDashboard = {
         closeBtn.onclick = () => this.hideModal();
         cancelBtn.onclick = () => this.hideModal();
         confirmBtn.onclick = () => this.startExport();
+        document.querySelectorAll('input[name="export-format"]').forEach(radio => {
+            radio.onchange = () => this.updateFormatOptions();
+        });
         
         modal.onclick = (e) => {
             if (e.target === modal) this.hideModal();
         };
+    },
+    
+    /**
+     * Show options for the selected export format
+     */
+    updateFormatOptions: function() {
+        const isViewer = this.getExportFormat() === 'viewer';
+        const viewerOptions = document.getElementById('export-viewer-options');
+        const zipInfo = document.getElementById('export-zip-info');
+        const confirmBtn = document.getElementById('export-confirm-btn');
+        if (viewerOptions) viewerOptions.style.display = isViewer ? 'block' : 'none';
+        if (zipInfo) zipInfo.style.display = isViewer ? 'none' : 'block';
+        if (confirmBtn) {
+            confirmBtn.innerHTML = isViewer
+                ? '<i class="fas fa-download"></i> Download Viewer File'
+                : '<i class="fas fa-download"></i> Download ZIP';
+        }
     },
     
     /**
@@ -156,142 +180,119 @@ const ExportDashboard = {
     /**
      * Start the export process
      */
+    /**
+     * Show the "Powered by" attribution? (viewer passes it via renderOptions)
+     */
+    getShowAttribution: function() {
+        if (this.renderOptions && typeof this.renderOptions.showAttribution === 'boolean') {
+            return this.renderOptions.showAttribution;
+        }
+        const checkbox = document.getElementById('show-attribution');
+        return checkbox ? checkbox.checked : true;
+    },
+    
+    /**
+     * Write all dashboard files (HTML, CSS, JS, layers, styles, images) into
+     * target, a JSZip folder or anything with file(path, content).
+     * Used by the standalone ZIP export and by the hosted viewer.
+     * @returns {{hasPhotos: boolean, imageCount: number}}
+     */
+    buildDashboardFiles: function(target, onProgress) {
+        const progress = onProgress || function() {};
+        const hasMunicipalities = BuilderState.municipalityData && BuilderState.municipalityData.features.length > 0;
+        const hasParcels = BuilderState.parcelData && BuilderState.parcelData.features.length > 0;
+        
+        progress(10, 'Generating layer files...');
+        target.file('layers/project_points.js', this.generateLayerJS('project_points', BuilderState.projectsData));
+        target.file('layers/streams.js', this.generateLayerJS('streams', BuilderState.streamsData));
+        target.file('layers/watershed_boundary.js', this.generateLayerJS('watershed_boundary', BuilderState.watershedData));
+        if (hasMunicipalities) {
+            target.file('layers/municipalities.js', this.generateLayerJS('municipalities', BuilderState.municipalityData));
+        }
+        if (hasParcels) {
+            target.file('layers/parcels.js', this.generateLayerJS('parcels', BuilderState.parcelData));
+        }
+        target.file('layers/layers.js', this.generateLayersConfig());
+        
+        progress(35, 'Adding style files...');
+        target.file('styles/project_points_style.js', this.generateProjectStyle());
+        target.file('styles/streams_style.js', this.generateStreamsStyle());
+        target.file('styles/watershed_boundary_style.js', this.generateWatershedStyle());
+        if (hasMunicipalities) {
+            target.file('styles/municipalities_style.js', this.generateMunicipalityStyle());
+        }
+        if (hasParcels) {
+            target.file('styles/parcels_style.js', this.generateParcelStyle());
+        }
+        
+        progress(50, 'Creating dashboard HTML...');
+        const hasPhotos = typeof PhotoStore !== 'undefined' && PhotoStore.hasPhotos();
+        const referencedImages = hasPhotos ? this.collectReferencedImages() : [];
+        
+        target.file('index.html', this.generateIndexHTML(hasPhotos));
+        target.file('css/dashboard.css', this.generateDashboardCSS(this.getShowAttribution(), hasPhotos));
+        target.file('resources/dashboard.js', this.generateDashboardJS(hasPhotos));
+        target.file('resources/functions.js', this.getFunctionsJS());
+        
+        let imageCount = 0;
+        if (hasPhotos && referencedImages.length > 0) {
+            progress(75, 'Adding images...');
+            for (const imagePath of referencedImages) {
+                const blob = PhotoStore.getBlob(imagePath);
+                if (blob) {
+                    // "images/142_1.jpg" -> images/142_1.jpg (flattened)
+                    target.file('images/' + imagePath.split('/').pop(), blob);
+                    imageCount++;
+                }
+            }
+        }
+        
+        target.file('README.txt', this.generateReadme(hasPhotos));
+        return { hasPhotos, imageCount };
+    },
+    
+    /**
+     * Selected export format: 'viewer' (.wsdash for the hosted viewer) or 'zip'
+     */
+    getExportFormat: function() {
+        const checked = document.querySelector('input[name="export-format"]:checked');
+        return checked ? checked.value : 'zip';
+    },
+    
+    /**
+     * Start the export process
+     */
     startExport: async function() {
         const filename = document.getElementById('export-filename').value.trim();
         if (!filename) {
             alert('Please enter a package name.');
             return;
         }
+        if (this.getExportFormat() === 'viewer') {
+            return this.exportViewerFile(filename);
+        }
         
         this.showProgress('Creating dashboard package...');
         
         try {
             const zip = new JSZip();
-            
-            // Create folder structure
             const dashboard = zip.folder(filename);
-            const resources = dashboard.folder('resources');
-            const layers = dashboard.folder('layers');
-            const styles = dashboard.folder('styles');
-            const css = dashboard.folder('css');
-            
-            this.updateProgress(10, 'Generating layer files...');
-            
-            // Add layer data files
-            layers.file('project_points.js', this.generateLayerJS('project_points', BuilderState.projectsData));
-            layers.file('streams.js', this.generateLayerJS('streams', BuilderState.streamsData));
-            layers.file('watershed_boundary.js', this.generateLayerJS('watershed_boundary', BuilderState.watershedData));
-            
-            // Add municipality layer if available
-            if (BuilderState.municipalityData && BuilderState.municipalityData.features.length > 0) {
-                layers.file('municipalities.js', this.generateLayerJS('municipalities', BuilderState.municipalityData));
-            }
-            
-            // Add parcel layer if available
-            if (BuilderState.parcelData && BuilderState.parcelData.features.length > 0) {
-                layers.file('parcels.js', this.generateLayerJS('parcels', BuilderState.parcelData));
-            }
-            
-            this.updateProgress(25, 'Creating layer configuration...');
-            
-            // Add layers.js
-            layers.file('layers.js', this.generateLayersConfig());
-            
-            this.updateProgress(35, 'Adding style files...');
-            
-            // Add style files
-            styles.file('project_points_style.js', this.generateProjectStyle());
-            styles.file('streams_style.js', this.generateStreamsStyle());
-            styles.file('watershed_boundary_style.js', this.generateWatershedStyle());
-            
-            // Add municipality style if available
-            if (BuilderState.municipalityData && BuilderState.municipalityData.features.length > 0) {
-                styles.file('municipalities_style.js', this.generateMunicipalityStyle());
-            }
-            
-            // Add parcel style if available
-            if (BuilderState.parcelData && BuilderState.parcelData.features.length > 0) {
-                styles.file('parcels_style.js', this.generateParcelStyle());
-            }
-            
-            this.updateProgress(50, 'Creating dashboard HTML...');
-            
-            // Check if photos are present
-            const hasPhotos = typeof PhotoStore !== 'undefined' && PhotoStore.hasPhotos();
             
             // Pack libraries into the ZIP so the dashboard works offline
-            this.updateProgress(52, 'Bundling map libraries for offline use...');
+            this.updateProgress(5, 'Bundling map libraries for offline use...');
             const hasParcelData = BuilderState.parcelData && BuilderState.parcelData.features.length > 0;
             const failedLibs = await this.bundleLibraries(dashboard, hasParcelData);
             
-            // Collect referenced images from visible features (for export filtering)
-            let referencedImages = [];
-            if (hasPhotos) {
-                referencedImages = this.collectReferencedImages();
-                this.updateProgress(55, `Found ${referencedImages.length} photos to include...`);
-            }
-            
-            // Add main HTML file (with photo support flag)
-            dashboard.file('index.html', this.generateIndexHTML(hasPhotos));
-            
-            this.updateProgress(60, 'Adding CSS files...');
-            
-            // Check if attribution should be shown
-            const showAttributionCheckbox = document.getElementById('show-attribution');
-            const showAttribution = showAttributionCheckbox ? showAttributionCheckbox.checked : true;
-            
-            // Add CSS files (with photo CSS)
-            css.file('dashboard.css', this.generateDashboardCSS(showAttribution, hasPhotos));
-            
-            this.updateProgress(70, 'Adding JavaScript resources...');
-            
-            // Add main JS file (with photo support)
-            resources.file('dashboard.js', this.generateDashboardJS(hasPhotos));
-            resources.file('functions.js', this.getFunctionsJS());
-            
-            // Add images if photos are present
-            if (hasPhotos && referencedImages.length > 0) {
-                this.updateProgress(75, 'Adding images...');
-                const images = dashboard.folder('images');
-                
-                let addedCount = 0;
-                for (const imagePath of referencedImages) {
-                    const blob = PhotoStore.getBlob(imagePath);
-                    if (blob) {
-                        // Extract just the filename from the path (e.g., "images/142_1.jpg" -> "142_1.jpg")
-                        const filename = imagePath.split('/').pop();
-                        images.file(filename, blob);
-                        addedCount++;
-                    }
-                }
-                
-                this.updateProgress(85, `Added ${addedCount} images...`);
-            } else {
-                this.updateProgress(85, 'Fetching external libraries...');
-            }
-            
-            // Add README
-            dashboard.file('README.txt', this.generateReadme(hasPhotos));
+            const result = this.buildDashboardFiles(dashboard, (pct, text) => this.updateProgress(pct, text));
             
             this.updateProgress(95, 'Creating ZIP file...');
-            
-            // Generate and download ZIP
             const content = await zip.generateAsync({ type: 'blob' });
-            
             this.updateProgress(100, 'Download starting...');
-            
-            // Trigger download
-            const link = document.createElement('a');
-            link.href = URL.createObjectURL(content);
-            link.download = `${filename}.zip`;
-            link.click();
-            URL.revokeObjectURL(link.href);
+            this.downloadBlob(content, `${filename}.zip`);
             
             setTimeout(() => {
                 this.hideModal();
-                const photoMsg = hasPhotos && referencedImages.length > 0 
-                    ? ` Includes ${referencedImages.length} photos.` 
-                    : '';
+                const photoMsg = result.imageCount > 0 ? ` Includes ${result.imageCount} photos.` : '';
                 const libMsg = failedLibs.length
                     ? ` Note: ${failedLibs.length} map librar${failedLibs.length === 1 ? 'y' : 'ies'} could not be downloaded and will load from the internet.`
                     : '';
@@ -303,6 +304,94 @@ const ExportDashboard = {
             alert('Error exporting dashboard: ' + error.message);
             this.hideProgress();
         }
+    },
+    
+    /**
+     * Export a data-only .wsdash file for the hosted viewer, optionally
+     * password-protected
+     */
+    exportViewerFile: async function(filename) {
+        const password = document.getElementById('export-password').value;
+        const confirmPassword = document.getElementById('export-password-confirm').value;
+        if (password !== confirmPassword) {
+            alert('The passwords do not match.');
+            return;
+        }
+        if (password && password.length < 8) {
+            alert('Use a password of at least 8 characters.');
+            return;
+        }
+        
+        this.showProgress('Creating viewer file...');
+        try {
+            const showLegend = document.getElementById('show-map-legend');
+            const dashboard = {
+                dashboardConfig: BuilderState.dashboardConfig,
+                fieldMappings: BuilderState.fieldMappings,
+                symbology: BuilderState.symbology,
+                options: {
+                    showAttribution: this.getShowAttribution(),
+                    showMapLegend: showLegend ? showLegend.checked : false
+                },
+                layers: {
+                    projects: BuilderState.projectsData,
+                    streams: BuilderState.streamsData,
+                    watershed: BuilderState.watershedData,
+                    municipalities: BuilderState.municipalityData,
+                    parcels: BuilderState.parcelData
+                }
+            };
+            
+            const hasPhotos = typeof PhotoStore !== 'undefined' && PhotoStore.hasPhotos();
+            const images = (hasPhotos ? this.collectReferencedImages() : [])
+                .map(path => ({ path: path, blob: PhotoStore.getBlob(path) }))
+                .filter(img => img.blob);
+            
+            this.updateProgress(30, 'Packing data and photos...');
+            let bytes = await DashboardPackage.build(dashboard, images);
+            
+            if (password) {
+                this.updateProgress(70, 'Encrypting...');
+                bytes = await DashboardPackage.encrypt(bytes, password);
+            }
+            
+            this.updateProgress(100, 'Download starting...');
+            this.downloadBlob(new Blob([bytes], { type: 'application/octet-stream' }),
+                filename + DashboardPackage.EXTENSION);
+            
+            setTimeout(() => {
+                this.hideModal();
+                const photoMsg = images.length > 0 ? ` Includes ${images.length} photos.` : '';
+                const pwMsg = password ? ' It is password-protected: share the password separately.' : '';
+                alert(`Viewer file created.${photoMsg}${pwMsg} Partners open it at:\n${this.getViewerUrl()}`);
+            }, 500);
+        } catch (error) {
+            console.error('Viewer export error:', error);
+            alert('Error creating viewer file: ' + error.message);
+            this.hideProgress();
+        }
+    },
+    
+    escapeHtmlText: function(text) {
+        return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    },
+    
+    /**
+     * URL of the hosted viewer (site/viewer/, next to site/builder/)
+     */
+    getViewerUrl: function() {
+        return new URL('../viewer/', window.location.href).href;
+    },
+    
+    downloadBlob: function(blob, name) {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 10000);
     },
     
     /**
@@ -812,14 +901,13 @@ var style_parcels = new ol.style.Style({
      * @param {boolean} hasPhotos - Whether photos are included in the export
      */
     generateIndexHTML: function(hasPhotos = false) {
-        const title = BuilderState.dashboardConfig.title || 'Watershed Dashboard';
+        const title = this.escapeHtmlText(BuilderState.dashboardConfig.title || 'Watershed Dashboard');
         const description = BuilderState.dashboardConfig.description || '';
         const hasMunicipalities = BuilderState.municipalityData && BuilderState.municipalityData.features.length > 0;
         const hasParcels = BuilderState.parcelData && BuilderState.parcelData.features.length > 0;
         
         // Check if attribution should be shown
-        const showAttributionCheckbox = document.getElementById('show-attribution');
-        const showAttribution = showAttributionCheckbox ? showAttributionCheckbox.checked : true;
+        const showAttribution = this.getShowAttribution();
         
         // Check if municipality and watershed fields are mapped
         const hasMunicipalityField = BuilderState.fieldMappings && 
@@ -2723,6 +2811,16 @@ function parsePhotosProperty(props) {
     return [];
 }
 
+// Photo URL: the hosted viewer supplies photos from the data file via
+// window.DASHBOARD_IMAGES; the standalone export uses the images/ folder.
+function photoSrc(path) {
+    var name = String(path).split('/').pop();
+    if (window.DASHBOARD_IMAGES && window.DASHBOARD_IMAGES[name]) {
+        return window.DASHBOARD_IMAGES[name];
+    }
+    return 'images/' + encodeURIComponent(name);
+}
+
 // Render photos HTML for popup
 function renderPopupPhotos(props) {
     var photoPaths = parsePhotosProperty(props);
@@ -2732,7 +2830,7 @@ function renderPopupPhotos(props) {
     
     if (photoPaths.length === 1) {
         // Single photo
-        var imgPath = 'images/' + photoPaths[0].split('/').pop();
+        var imgPath = photoSrc(photoPaths[0]);
         html += '<div class="popup-photo-single">';
         html += '<img src="' + imgPath + '" alt="Site photo" class="popup-photo-img" onclick="openLightbox(this.src)">';
         html += '</div>';
@@ -2743,7 +2841,7 @@ function renderPopupPhotos(props) {
         html += '<div class="carousel-container">';
         
         for (var i = 0; i < photoPaths.length; i++) {
-            var imgPath = 'images/' + photoPaths[i].split('/').pop();
+            var imgPath = photoSrc(photoPaths[i]);
             var activeClass = i === 0 ? ' active' : '';
             html += '<div class="carousel-slide' + activeClass + '" data-index="' + i + '">';
             html += '<img src="' + imgPath + '" alt="Site photo ' + (i+1) + '" class="popup-photo-img" onclick="openLightbox(this.src)">';
@@ -2964,8 +3062,8 @@ function showPopup(feature, coordinate) {
     var props = feature.getProperties();
     var content = document.getElementById('popup-content');
     
-    var idPart = props.ID ? 'ID: ' + props.ID + ', ' : '';
-    var html = '<h4>' + idPart + (props.Project_Type || 'Project') + '</h4>';
+    var idPart = props.ID ? 'ID: ' + escapeHtml(String(props.ID)) + ', ' : '';
+    var html = '<h4>' + idPart + escapeHtml(String(props.Project_Type || 'Project')) + '</h4>';
     
     var fields = [
         { key: 'Landowner', label: 'Landowner' },
@@ -2979,7 +3077,7 @@ function showPopup(feature, coordinate) {
     
     fields.forEach(function(field) {
         if (props[field.key] && props[field.key] !== '') {
-            html += '<div class="popup-row"><span class="popup-label">' + field.label + ':</span> ' + props[field.key] + '</div>';
+            html += '<div class="popup-row"><span class="popup-label">' + field.label + ':</span> ' + escapeHtml(String(props[field.key])) + '</div>';
         }
     });
     

@@ -1,100 +1,82 @@
-# Watershed Dashboard Builder
+# Watershed Dashboards
 
-Welcome to the Penn State Agriculture and Environment Center's Watershed Dashboard Builder - an internal tool for AEC technical staff to create standalone watershed dashboard maps for external partners.
+Penn State Agriculture and Environment Center tools for sharing watershed project maps with external partners.
 
-## Overview
+| Folder | Who uses it | What it does |
+|--------|-------------|--------------|
+| [`builder/`](builder/) | AEC technical staff | Build a dashboard from project points and a watershed boundary, then export it |
+| [`viewer/`](viewer/) | Partners | Open a dashboard file (`.wsdash`) and view the map |
 
-This is a no-code, no-backend web application that allows technical staff to create custom watershed dashboards from GeoJSON data. Streams and municipality boundaries are automatically fetched from PA DEP and PennDOT services.
+Both are static pages with no backend. The site root (`index.html`) redirects to the viewer.
 
-## How It Works
+## Sharing confidential project data
 
-1. **Upload Files** - Upload your GeoJSON files:
-   - **Project Points** - Point layer with project locations
-   - **Watershed Boundary** - Polygon layer with watershed extent
-   - Streams and municipalities are **auto-fetched** from PA state services
+Project data can't be posted on a public website, so dashboards are shared as files:
 
-   - Project Points can also be a **ZIP bundle**: `points.geojson`, plus optional `images/` (photos)
-     and `watershed.geojson` (fills the Watershed Boundary slot too), all at the ZIP root.
-     Build it in ArcGIS Pro with `tools/export_projects_zip.py` (feature class with attachments +
-     watershed boundary). Large photos are scaled to 2560 px at high JPEG quality.
+1. Staff build the dashboard in the **builder** and export a **viewer file** (`.wsdash`), optionally with a password.
+2. The file is sent to partners privately (email, file share). If it has a password, send that separately, e.g. by phone.
+3. Partners go to the hosted **viewer** page and open the file. The map is built in their browser; the file is never uploaded and nothing is stored once the page is closed.
 
-2. **Map Fields** - Map your source data fields to the standardized dashboard fields:
-   - `Project_Type`
-   - `Landowner`
-   - `Address`
-   - `Project_Description`
-   - `Notes`
-   - `Municipality`
-   - `Watershed_Name`
+The viewer page itself holds no data, so it can be hosted publicly (e.g. GitHub Pages).
 
-   - **Save Settings / Load Settings** - Save field mappings, title, description, symbology and parcel
-     links to a `.json` file and load it later to re-export without redoing setup. Load it before or
-     after the data; mappings are applied once project points are uploaded.
+- **Viewer file contents:** all layers (project points, watershed, streams, municipalities, parcels), photos, and the display settings (title, field mappings, symbology, legend/attribution options). It contains data only, no code; the viewer generates the dashboard with the same code as the builder's export, so viewer fixes also apply to files already sent out.
+- **Password protection:** AES-256-GCM encryption with a key derived from the password (PBKDF2-SHA256, 600,000 iterations). A forgotten password cannot be recovered; export the file again.
+- **Standalone ZIP:** still available in the export dialog for partners who need the map fully offline. Extract and open `index.html`.
 
-3. **Preview** - Click "Preview Dashboard" to see the interactive map with:
-   - Filtering sidebar (Project Type, Municipality, Watershed, Search)
-   - Feature counter showing visible/total projects
-   - Popup information on project click
-   - Multiple base map options
+## Hosting
 
-4. **Export** - Click "Export Dashboard" to download a ZIP file containing:
-   - Self-contained HTML/CSS/JS dashboard
-   - All layer data and styles
-   - README with instructions
-   - No server required - just open index.html in a browser!
+Publish the repository root as a static site (e.g. GitHub Pages, branch root). Then:
 
-## Getting Started
+- Builder: `https://<site>/builder/`
+- Viewer: `https://<site>/viewer/` (shown in the builder's export dialog)
 
-1. Open `index.html` in your browser
-2. Upload your GeoJSON files (Project Points and Watershed Boundary)
-3. Configure field mappings
-4. Set dashboard title and description
-5. Preview and export
+The viewer uses the builder's dashboard code (`builder/js/`), so publish both folders together. Opening `viewer/index.html` from disk also works for testing.
 
-## Exported Dashboard Features
+## Builder workflow
 
-The exported dashboard includes:
-- ✓ Interactive map with satellite/street basemaps
-- ✓ Layer switcher
-- ✓ Filtering sidebar
-- ✓ Feature counter
-- ✓ Popup information
-- ✓ Zoom controls
-- ✓ Fully self-contained: map libraries are packed into the ZIP, so only basemap tiles need internet
+1. **Upload files**
+   - **Project Points**: point GeoJSON, or a **ZIP bundle** with `points.geojson`, optional `images/` (photos) and optional `watershed.geojson` (fills the Watershed Boundary slot too), all at the ZIP root. Build the ZIP in ArcGIS Pro with `builder/tools/export_projects_zip.py` (feature class with attachments + watershed boundary). Large photos are scaled to 2560 px at high JPEG quality.
+   - **Watershed Boundary**: polygon GeoJSON (not needed if it's in the ZIP).
+   - Streams and municipalities are **auto-fetched** from PA DEP and PennDOT and clipped to the watershed.
+   - **Parcels** (optional): local GeoJSON, or up to 3 county parcel REST service links. Every parcel intersecting the watershed is fetched by object ID, in batches the service allows.
+2. **Map fields** to the dashboard fields (`ID`, `Project_Type`, `Landowner`, `Address`, `Project_Description`, `Notes`, `Municipality`, `Watershed_Name`, `Photos`, `Priority`).
+   - **Save Settings / Load Settings**: save field mappings, title, description, symbology and parcel links to a `.json` file and load it later to re-export without redoing setup. Load it before or after the data; mappings are applied once project points are uploaded.
+3. **Preview** the dashboard and adjust symbology.
+4. **Export**: a viewer file (`.wsdash`) or a standalone ZIP.
 
-## Project Structure
+## Dashboard features
+
+- Satellite/street basemaps and layer switcher
+- Filtering sidebar (project type, municipality, watershed, priority, ID and landowner search, has photos)
+- Feature counter with download of visible projects
+- Popups with photo carousel
+- Map libraries are included (viewer: `viewer/lib/`; standalone ZIP: packed in), so only basemap tiles need internet. The Excel download loads SheetJS from its CDN.
+
+## Project structure
 
 ```
-universaldashboard/
-├── index.html          # Main builder page
-├── css/
-│   ├── builder.css     # Upload screen styles
-│   └── preview.css     # Preview mode styles
-├── js/
-│   ├── builder-core.js    # File upload and state management
-│   ├── settings-io.js     # Save/load builder settings
-│   ├── photo-store.js     # Photos from the project ZIP
-│   ├── preview-mode.js    # Map preview functionality
-│   └── export-dashboard.js # ZIP export generation
-├── tools/
-│   └── export_projects_zip.py # ArcGIS Pro: feature class + attachments -> projects ZIP
-├── resources/          # OpenLayers and other libraries
-└── webfonts/           # FontAwesome fonts
+├── index.html                 # Redirects to viewer/
+├── builder/
+│   ├── index.html             # Builder page
+│   ├── css/                   # builder.css, preview.css
+│   ├── js/
+│   │   ├── builder-core.js        # Uploads, state, stream/municipality/parcel fetching
+│   │   ├── settings-io.js         # Save/load builder settings
+│   │   ├── photo-store.js         # Photos from the project ZIP (also used by the viewer)
+│   │   ├── preview-mode.js        # Map preview
+│   │   ├── export-dashboard.js    # Dashboard generator + export (also used by the viewer)
+│   │   └── dashboard-package.js   # .wsdash format and encryption (also used by the viewer)
+│   ├── tools/
+│   │   └── export_projects_zip.py # ArcGIS Pro: points + attachments + watershed -> upload ZIP
+│   ├── resources/             # Libraries for the builder page
+│   └── webfonts/
+└── viewer/
+    ├── index.html             # Partner-facing viewer
+    ├── viewer.js, viewer.css
+    └── lib/                   # Library versions used by dashboards (see lib/README.md)
 ```
 
 ## Requirements
 
-- Modern web browser (Chrome, Firefox, Edge, Safari)
-- GeoJSON files for your watershed data
-- Internet connection (for loading map tiles and fetching stream/municipality data)
-
-## Technical Notes
-
-- No backend server required
-- Uses OpenLayers for mapping
-- Uses Turf.js for geometry operations (clipping streams/municipalities)
-- Uses JSZip for export functionality
-- Streams fetched from PA DEP ArcGIS service
-- Municipalities fetched from PennDOT ArcGIS service
-- Exported dashboards bundle OpenLayers and other libraries (downloaded at export time; falls back to CDN links if a download fails)
-- All processing happens client-side
+- Modern browser (Chrome, Edge, Firefox, Safari)
+- Internet connection for basemap tiles, and in the builder for stream/municipality/parcel services

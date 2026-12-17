@@ -528,8 +528,8 @@ const PreviewMode = {
         const props = feature.getProperties();
         const content = document.getElementById('popup-content');
         
-        const idPart = props.ID ? `ID: ${props.ID}, ` : '';
-        let html = `<h4>${idPart}${props.Project_Type || 'Project'}</h4>`;
+        const idPart = props.ID ? `ID: ${this.escapeHtml(String(props.ID))}, ` : '';
+        let html = `<h4>${idPart}${this.escapeHtml(String(props.Project_Type || 'Project'))}</h4>`;
         
         const fields = [
             { key: 'Landowner', label: 'Landowner' },
@@ -543,7 +543,7 @@ const PreviewMode = {
         
         fields.forEach(field => {
             if (props[field.key] && props[field.key] !== '') {
-                html += `<div class="popup-row"><span class="popup-label">${field.label}:</span> ${props[field.key]}</div>`;
+                html += `<div class="popup-row"><span class="popup-label">${field.label}:</span> ${this.escapeHtml(String(props[field.key]))}</div>`;
             }
         });
         
