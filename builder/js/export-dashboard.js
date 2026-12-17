@@ -1123,8 +1123,13 @@ var style_parcels = new ol.style.Style({
                     <span id="project-panel-count" class="project-panel-count"></span>
                     <button id="project-panel-close" class="project-panel-close" aria-label="Close">&times;</button>
                 </div>
+                <div class="project-panel-tabs" role="tablist">
+                    <button type="button" role="tab" class="project-tab active" data-view="list" aria-selected="true" aria-controls="project-list">List</button>
+                    <button type="button" role="tab" class="project-tab" data-view="summary" aria-selected="false" aria-controls="project-summary">Summary</button>
+                </div>
                 <div class="project-panel-body">
-                    <div id="project-list" class="project-list"></div>
+                    <div id="project-list" class="project-list" role="tabpanel"></div>
+                    <div id="project-summary" class="project-summary" role="tabpanel" hidden></div>
                 </div>
             </div>
         </div>
@@ -1223,7 +1228,7 @@ var style_parcels = new ol.style.Style({
                 <button id="legend-toggle-btn" class="utility-bar-toggle" title="Toggle legend"><i class="fas fa-list-alt"></i></button>
             </div>
             <div class="control-btn-wrapper">
-                <button id="project-panel-btn" class="utility-bar-toggle" title="Project list" aria-controls="project-panel"><i class="fas fa-table"></i></button>
+                <button id="project-panel-btn" class="utility-bar-toggle" title="Project list and summary" aria-controls="project-panel"><i class="fas fa-table"></i></button>
             </div>
         </div>
         
@@ -2679,6 +2684,28 @@ li.layer-switcher-base-group > label {
     },
     
     /**
+     * Summary groups: mapped fields that have a sidebar filter
+     */
+    getSummaryGroups: function() {
+        const mapped = key => BuilderState.fieldMappings && BuilderState.fieldMappings[key];
+        return [
+            { key: 'Project_Type', label: 'Project type', filterGroup: 'filter-project-type' },
+            { key: 'Municipality', label: 'Municipality', filterGroup: 'filter-municipality' },
+            { key: 'Watershed_Name', label: 'Watershed', filterGroup: 'filter-watershed' },
+            { key: 'Priority', label: 'Priority', filterGroup: 'filter-priority' }
+        ].filter(group => group.key === 'Project_Type' || mapped(group.key));
+    },
+    
+    /**
+     * Point colors for the summary bars, when points are colored by a field
+     */
+    getSummaryColors: function() {
+        const pts = BuilderState.symbology && BuilderState.symbology.points;
+        if (!pts || pts.mode !== 'byField' || !pts.colorField) return { field: null, colors: {} };
+        return { field: pts.colorField, colors: pts.colorMap || {} };
+    },
+    
+    /**
      * CSS for map extras: scale bar, coordinates, project panel
      */
     generateMapExtrasCSS: function() {
@@ -2846,6 +2873,109 @@ li.layer-switcher-base-group > label {
     padding: 16px;
     color: #666;
     font-size: 13px;
+}
+
+.project-panel-tabs {
+    display: flex;
+    border-bottom: 1px solid #d0d7de;
+    background: #f8fafc;
+}
+
+.project-tab {
+    flex: 1;
+    padding: 8px 10px;
+    background: none;
+    border: none;
+    border-bottom: 3px solid transparent;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: #555;
+    cursor: pointer;
+}
+
+.project-tab:hover {
+    background: #eef3f8;
+}
+
+.project-tab.active {
+    color: #0056b3;
+    border-bottom-color: #0056b3;
+}
+
+/* Summary */
+.project-summary {
+    padding: 4px 14px 12px;
+    font-size: 13px;
+}
+
+.summary-section h4 {
+    margin: 12px 0 6px;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #0056b3;
+}
+
+.summary-row {
+    display: grid;
+    grid-template-columns: minmax(90px, 1.2fr) 2fr auto;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 4px 6px;
+    margin: 0 -6px;
+    background: none;
+    border: none;
+    border-radius: 4px;
+    font: inherit;
+    color: #333;
+    text-align: left;
+}
+
+button.summary-row {
+    cursor: pointer;
+}
+
+button.summary-row:hover {
+    background: #e8f1fa;
+}
+
+.summary-row.selected {
+    background: #dbeafe;
+}
+
+.summary-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.summary-bar {
+    height: 10px;
+    background: #eef1f4;
+    border-radius: 5px;
+    overflow: hidden;
+}
+
+.summary-bar span {
+    display: block;
+    height: 100%;
+    border-radius: 5px;
+}
+
+.summary-count {
+    min-width: 2.5em;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.summary-note {
+    margin: 10px 0 0;
+    color: #666;
+    font-size: 12px;
 }
 `;
     },
@@ -3319,6 +3449,12 @@ function initMap() {
 // Columns shown: dashboard fields that are mapped in the builder
 var PROJECT_COLUMNS = ${JSON.stringify(this.getProjectListColumns())};
 var projectSort = { key: PROJECT_COLUMNS[0].key, dir: 1 };
+var projectPanelView = 'list';
+
+// Summary groups (mapped fields) and point colors for the field points are colored by
+var SUMMARY_GROUPS = ${JSON.stringify(this.getSummaryGroups())};
+var SUMMARY_COLORS = ${JSON.stringify(this.getSummaryColors())};
+var HAS_PHOTO_FIELD = ${BuilderState.fieldMappings && BuilderState.fieldMappings.Photos ? 'true' : 'false'};
 
 function initProjectPanel() {
     var panel = document.getElementById('project-panel');
@@ -3329,6 +3465,19 @@ function initProjectPanel() {
     });
     document.getElementById('project-panel-close').addEventListener('click', function() {
         setProjectPanelOpen(false);
+    });
+    panel.querySelectorAll('.project-tab').forEach(function(tab) {
+        tab.addEventListener('click', function() {
+            projectPanelView = tab.getAttribute('data-view');
+            panel.querySelectorAll('.project-tab').forEach(function(t) {
+                var active = t === tab;
+                t.classList.toggle('active', active);
+                t.setAttribute('aria-selected', active ? 'true' : 'false');
+            });
+            document.getElementById('project-list').hidden = projectPanelView !== 'list';
+            document.getElementById('project-summary').hidden = projectPanelView !== 'summary';
+            refreshProjectPanel();
+        });
     });
     makePanelDraggable(panel, panel.querySelector('.project-panel-header'));
 }
@@ -3353,7 +3502,85 @@ function refreshProjectPanel() {
     var total = lyr_project_points.getSource().getFeatures().length;
     document.getElementById('project-panel-count').textContent =
         features.length === total ? total + ' projects' : features.length + ' of ' + total + ' projects';
-    renderProjectList(features);
+    if (projectPanelView === 'summary') {
+        renderProjectSummary(features);
+    } else {
+        renderProjectList(features);
+    }
+}
+
+// Counts per value for each summary group. Clicking a row toggles the
+// matching filter in the sidebar.
+function renderProjectSummary(features) {
+    var container = document.getElementById('project-summary');
+    container.innerHTML = '';
+    if (features.length === 0) {
+        var empty = document.createElement('div');
+        empty.className = 'project-list-empty';
+        empty.textContent = 'No projects match the current filters.';
+        container.appendChild(empty);
+        return;
+    }
+    
+    SUMMARY_GROUPS.forEach(function(group) {
+        var counts = {};
+        features.forEach(function(f) {
+            var value = f.get(group.key);
+            var label = value === null || value === undefined || value === '' ? '' : String(value);
+            counts[label] = (counts[label] || 0) + 1;
+        });
+        var entries = Object.keys(counts).map(function(label) { return [label, counts[label]]; })
+            .sort(function(a, b) { return b[1] - a[1] || compareValues(a[0], b[0]); });
+        var max = entries.length ? entries[0][1] : 1;
+        
+        var section = document.createElement('div');
+        section.className = 'summary-section';
+        var heading = document.createElement('h4');
+        heading.textContent = group.label;
+        section.appendChild(heading);
+        
+        var checkboxes = document.querySelectorAll('#' + group.filterGroup + ' input[type="checkbox"]');
+        entries.forEach(function(entry) {
+            var label = entry[0], count = entry[1];
+            var checkbox = null;
+            checkboxes.forEach(function(cb) { if (label !== '' && cb.value === label) checkbox = cb; });
+            var row = document.createElement(checkbox ? 'button' : 'div');
+            row.className = 'summary-row' + (checkbox && checkbox.checked ? ' selected' : '');
+            if (checkbox) {
+                row.type = 'button';
+                row.title = (checkbox.checked ? 'Remove filter: ' : 'Filter to ') + label;
+                row.addEventListener('click', function() { checkbox.click(); });
+            }
+            var name = document.createElement('span');
+            name.className = 'summary-label';
+            name.textContent = label === '' ? '(blank)' : label;
+            var bar = document.createElement('span');
+            bar.className = 'summary-bar';
+            var fill = document.createElement('span');
+            fill.style.width = Math.max(2, Math.round(count / max * 100)) + '%';
+            var color = SUMMARY_COLORS.field === group.key && SUMMARY_COLORS.colors[label];
+            fill.style.background = color || '#5a9fd4';
+            bar.appendChild(fill);
+            var num = document.createElement('span');
+            num.className = 'summary-count';
+            num.textContent = count;
+            row.appendChild(name);
+            row.appendChild(bar);
+            row.appendChild(num);
+            section.appendChild(row);
+        });
+        container.appendChild(section);
+    });
+    
+    if (HAS_PHOTO_FIELD) {
+        var withPhotos = features.filter(function(f) {
+            return typeof parsePhotosProperty === 'function' && parsePhotosProperty(f.getProperties()).length > 0;
+        }).length;
+        var note = document.createElement('p');
+        note.className = 'summary-note';
+        note.textContent = withPhotos + ' of ' + features.length + ' projects have photos.';
+        container.appendChild(note);
+    }
 }
 
 function compareValues(a, b) {
