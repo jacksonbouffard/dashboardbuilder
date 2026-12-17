@@ -2808,7 +2808,7 @@ li.layer-switcher-base-group > label {
     white-space: nowrap;
     pointer-events: none;
     opacity: 0;
-    transition: opacity 0.2s ease;
+    transition: opacity 0.1s ease;
     z-index: 3000;
 }
 
@@ -3795,7 +3795,6 @@ function initProjectPanel() {
             refreshProjectPanel();
         });
     });
-    makePanelDraggable(panel, panel.querySelector('.project-panel-header'));
 }
 
 function setProjectPanelOpen(open) {
