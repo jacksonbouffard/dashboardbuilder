@@ -1886,7 +1886,7 @@ html, body, #map {
     position: fixed;
     top: 75%;
     left: 320px;
-    transform: translateY(-50%) translateX(-100px);
+    transform: translateY(-50%);
     width: 36px;
     height: 50px;
     background: #ffffff;
@@ -1903,21 +1903,10 @@ html, body, #map {
     font-weight: bold;
     box-shadow: 3px 0 10px rgba(0,0,0,0.3);
     outline: none;
-    transition: width 0.2s ease, box-shadow 0.2s ease;
+    /* Rides along with the sidebar's own 0.3s slide (it is inside the bar) */
+    transition: width 0.2s ease, box-shadow 0.2s ease, transform 0.3s ease, opacity 0.3s ease;
     pointer-events: auto;
-    opacity: 0;
-    animation: slideInFromLeft 0.3s ease 0.15s forwards;
-}
-
-@keyframes slideInFromLeft {
-    from {
-        transform: translateY(-50%) translateX(-100px);
-        opacity: 0;
-    }
-    to {
-        transform: translateY(-50%) translateX(0);
-        opacity: 1;
-    }
+    opacity: 1;
 }
 
 .utility-bar-close:hover {
@@ -1927,8 +1916,11 @@ html, body, #map {
     box-shadow: 4px 0 14px rgba(0,0,0,0.35);
 }
 
+/* Tuck the tab behind the bar's edge as the bar slides away */
 .utility-bar.collapsed .utility-bar-close {
-    display: none;
+    transform: translateY(-50%) translateX(-40px);
+    opacity: 0;
+    pointer-events: none;
 }
 
 /* ===========================================
