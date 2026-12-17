@@ -18,8 +18,8 @@ Output (both written to OUTPUT_FOLDER):
             ...
     <OUTPUT_NAME>.zip              same content, ready to upload to the builder
 
-Format the builder expects (see js/builder-core.js handleProjectsZipUpload
-and js/photo-store.js):
+Format the builder expects (see builder/js/builder-core.js handleProjectsZipUpload
+and builder/js/photo-store.js):
     * all files sit at the ZIP root
     * GeoJSON is a FeatureCollection in WGS84 lon/lat (EPSG:4326)
     * each point has a "photos" property: a list of paths relative to the
