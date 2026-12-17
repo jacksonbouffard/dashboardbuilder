@@ -490,8 +490,10 @@ var wms_layers = [];
 // BASE MAP LAYERS
 // ========================================
 
+// Base maps are exclusive (type 'base': one at a time in the layer list)
 var lyr_OpenStreetMap = new ol.layer.Tile({
     'title': 'OpenStreetMap',
+    type: 'base',
     'opacity': 1.000000,
     visible: false,
     source: new ol.source.XYZ({
@@ -502,6 +504,7 @@ var lyr_OpenStreetMap = new ol.layer.Tile({
 
 var lyr_GoogleSatellite = new ol.layer.Tile({
     'title': 'Google Satellite',
+    type: 'base',
     'opacity': 1.000000,
     visible: true,
     source: new ol.source.XYZ({
@@ -512,6 +515,7 @@ var lyr_GoogleSatellite = new ol.layer.Tile({
 
 var lyr_EsriWorldImagery = new ol.layer.Tile({
     'title': 'Esri World Imagery',
+    type: 'base',
     'opacity': 1.000000,
     visible: false,
     source: new ol.source.XYZ({
@@ -520,13 +524,46 @@ var lyr_EsriWorldImagery = new ol.layer.Tile({
     })
 });
 
+// USGS National Map (public domain); tiles go to zoom 16, then scale up
+var lyr_USGSTopo = new ol.layer.Tile({
+    'title': 'USGS Topo',
+    type: 'base',
+    visible: false,
+    source: new ol.source.XYZ({
+        attributions: 'USGS The National Map',
+        maxZoom: 16,
+        url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}'
+    })
+});
+
+var lyr_USGSImageryTopo = new ol.layer.Tile({
+    'title': 'USGS Imagery Topo',
+    type: 'base',
+    visible: false,
+    source: new ol.source.XYZ({
+        attributions: 'USGS The National Map',
+        maxZoom: 16,
+        url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryTopo/MapServer/tile/{z}/{y}/{x}'
+    })
+});
+
+// Overlays (can be combined with any base map)
 var lyr_ReferenceLayer = new ol.layer.Tile({
-    'title': 'Reference Layer',
+    'title': 'Roads',
     'opacity': 1.000000,
     visible: false,
     source: new ol.source.XYZ({
         attributions: 'Tiles © Esri',
         url: 'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}'
+    })
+});
+
+var lyr_PlaceLabels = new ol.layer.Tile({
+    'title': 'Place Names & Boundaries',
+    visible: false,
+    source: new ol.source.XYZ({
+        attributions: 'Tiles © Esri',
+        url: 'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'
     })
 });
 
@@ -657,7 +694,13 @@ lyr_project_points.setVisible(true);
 
 var basemapGroup = new ol.layer.Group({
     title: 'Base Maps',
-    layers: [lyr_GoogleSatellite, lyr_EsriWorldImagery, lyr_OpenStreetMap, lyr_ReferenceLayer]
+    layers: [lyr_OpenStreetMap, lyr_USGSTopo, lyr_USGSImageryTopo, lyr_EsriWorldImagery, lyr_GoogleSatellite]
+});
+
+var overlayGroup = new ol.layer.Group({
+    title: 'Overlays',
+    fold: 'open',
+    layers: [lyr_ReferenceLayer, lyr_PlaceLabels]
 });
 `;
 
@@ -689,7 +732,7 @@ var watershedGroup = new ol.layer.Group({
     layers: [lyr_streams, lyr_watershed_boundary, ${hasMunicipalities ? 'lyr_municipalities, ' : ''}${hasParcels ? 'lyr_parcels, lyr_parcel_highlight, ' : ''}lyr_project_points]
 });
 
-var layersList = [basemapGroup, watershedGroup];
+var layersList = [basemapGroup, overlayGroup, watershedGroup];
 
 // ========================================
 // FIELD CONFIGURATION
