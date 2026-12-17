@@ -2236,8 +2236,8 @@ li.layer-switcher-base-group > label {
 
 .map-legend {
     position: absolute;
-    bottom: 25px;
-    right: 25px;
+    bottom: 48px;  /* above the scale bar */
+    right: 10px;
     background: white;
     border-radius: 8px;
     box-shadow: 0 3px 15px rgba(0, 0, 0, 0.25);
@@ -2601,7 +2601,57 @@ li.layer-switcher-base-group > label {
 `;
         }
 
+        css += this.generateMapExtrasCSS();
         return css;
+    },
+    
+    /**
+     * CSS for map extras: scale bar and coordinates
+     */
+    generateMapExtrasCSS: function() {
+        return `
+/* Scale bar and coordinates (bottom right, under the legend) */
+.map-info-bar {
+    position: absolute;
+    bottom: 8px;
+    right: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 10px;
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(0, 86, 179, 0.35);
+    border-radius: 4px;
+    font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    color: #333;
+    pointer-events: none;
+    z-index: 5;
+}
+
+.map-info-bar .ol-scale-line {
+    position: static;
+    background: none;
+    padding: 0;
+}
+
+.map-info-bar .ol-scale-line-inner {
+    border: 2px solid #333;
+    border-top: none;
+    color: #333;
+    font-size: 11px;
+    margin: 0;
+}
+
+.coord-readout {
+    min-width: 170px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.coord-readout:empty {
+    display: none;
+}
+`;
     },
     
     /**
@@ -3052,12 +3102,42 @@ function initMap() {
     // Initialize legend
     initLegend();
     
+    // Scale bar and coordinates
+    initMapInfo();
+    
     // Measure tool and draggable legend
     installMeasureTool(map, { top: '160px' });
     makePanelDraggable(document.getElementById('map-legend'), document.querySelector('#map-legend .map-legend-header'));
     
     // Update feature counter
     updateFeatureCounter();
+}
+
+// Scale bar and coordinates readout (bottom right). The readout follows
+// the mouse; on touch screens it shows the last tapped location.
+function initMapInfo() {
+    var bar = document.createElement('div');
+    bar.className = 'map-info-bar ol-unselectable';
+    var scaleTarget = document.createElement('div');
+    var readout = document.createElement('div');
+    readout.className = 'coord-readout';
+    readout.setAttribute('aria-live', 'off');
+    bar.appendChild(scaleTarget);
+    bar.appendChild(readout);
+    map.addControl(new ol.control.Control({ element: bar }));
+    map.addControl(new ol.control.ScaleLine({ units: 'us', target: scaleTarget, minWidth: 80 }));
+    
+    function show(coordinate) {
+        var lonLat = ol.proj.toLonLat(coordinate);
+        var lat = lonLat[1], lon = lonLat[0];
+        readout.textContent = Math.abs(lat).toFixed(5) + '\u00b0 ' + (lat >= 0 ? 'N' : 'S') + ', ' +
+            Math.abs(lon).toFixed(5) + '\u00b0 ' + (lon >= 0 ? 'E' : 'W');
+    }
+    map.on('pointermove', function(evt) {
+        if (evt.originalEvent && evt.originalEvent.pointerType === 'mouse') show(evt.coordinate);
+    });
+    map.on('singleclick', function(evt) { show(evt.coordinate); });
+    map.getViewport().addEventListener('mouseleave', function() { readout.textContent = ''; });
 }
 
 function initPopup() {
