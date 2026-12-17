@@ -2748,6 +2748,26 @@ li.layer-switcher-base-group > label {
     display: none;
 }
 
+/* "Copied" note shown at the cursor after a right-click */
+.map-toast {
+    position: absolute;
+    transform: translate(-50%, calc(-100% - 12px));
+    padding: 5px 10px;
+    background: rgba(0, 0, 0, 0.8);
+    color: #fff;
+    border-radius: 4px;
+    font: 600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+    z-index: 3000;
+}
+
+.map-toast.visible {
+    opacity: 1;
+}
+
 /* Print button (below the measure tool) */
 .print-control {
     position: absolute;
@@ -3960,6 +3980,62 @@ function initMapInfo() {
     });
     map.on('singleclick', function(evt) { show(evt.coordinate); });
     map.getViewport().addEventListener('mouseleave', function() { readout.textContent = ''; });
+    
+    // Right-click (or long-press on Android) copies "lat, lon"
+    map.getViewport().addEventListener('contextmenu', function(e) {
+        e.preventDefault();
+        var coordinate = map.getEventCoordinate(e);
+        var lonLat = ol.proj.toLonLat(coordinate);
+        var text = lonLat[1].toFixed(6) + ', ' + lonLat[0].toFixed(6);
+        show(coordinate);
+        var pixel = map.getEventPixel(e);
+        copyText(text).then(function() {
+            showMapToast('Copied ' + text, pixel);
+        }, function() {
+            showMapToast(text + ' (copy blocked by the browser)', pixel);
+        });
+    });
+}
+
+function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+        return navigator.clipboard.writeText(text).catch(function() { return legacyCopy(text); });
+    }
+    return legacyCopy(text);
+}
+
+function legacyCopy(text) {
+    return new Promise(function(resolve, reject) {
+        var area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        area.remove();
+        if (ok) { resolve(); } else { reject(); }
+    });
+}
+
+var mapToastTimer = null;
+function showMapToast(message, pixel) {
+    var toast = document.getElementById('map-toast');
+    if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'map-toast';
+        toast.className = 'map-toast';
+        toast.setAttribute('role', 'status');
+        document.getElementById('map').appendChild(toast);
+    }
+    toast.textContent = message;
+    toast.style.left = pixel[0] + 'px';
+    toast.style.top = pixel[1] + 'px';
+    toast.classList.add('visible');
+    clearTimeout(mapToastTimer);
+    mapToastTimer = setTimeout(function() { toast.classList.remove('visible'); }, 1800);
 }
 
 function initPopup() {
