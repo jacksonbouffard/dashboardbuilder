@@ -1055,28 +1055,9 @@ async function fetchMunicipalitiesFromPennDOT(watershedData) {
                 watershedUnion = validWatershedFeatures[0];
                 console.log('Single watershed feature, no union needed');
             } else {
-                // Union all watershed polygons into one
-                // Start with the first valid feature
-                watershedUnion = validWatershedFeatures[0];
-                
-                for (let i = 1; i < validWatershedFeatures.length; i++) {
-                    try {
-                        const feature = validWatershedFeatures[i];
-                        // Ensure both features are valid before union
-                        if (watershedUnion && watershedUnion.geometry && feature && feature.geometry) {
-                            const unionResult = turf.union(turf.featureCollection([watershedUnion, feature]));
-                            if (unionResult && unionResult.geometry) {
-                                watershedUnion = unionResult;
-                            } else {
-                                console.warn(`Union result invalid for feature ${i}, keeping previous union`);
-                            }
-                        }
-                    } catch (e) {
-                        console.warn(`Error unioning watershed polygon ${i}:`, e);
-                        // Continue with the previous union result
-                    }
-                }
-                console.log('Created watershed union for filtering');
+                // Union all watershed polygons into one (null -> check each polygon separately)
+                watershedUnion = unionPolygonFeatures(validWatershedFeatures);
+                console.log(watershedUnion ? 'Created watershed union for filtering' : 'Watershed union failed; using individual polygons');
             }
             
             // Validate the final union result
@@ -1481,24 +1462,9 @@ async function fetchParcelsFromLinks() {
                 return true;
             });
             
-            if (validWatershedFeatures.length === 1) {
-                watershedUnion = validWatershedFeatures[0];
-            } else if (validWatershedFeatures.length > 1) {
-                watershedUnion = validWatershedFeatures[0];
-                for (let i = 1; i < validWatershedFeatures.length; i++) {
-                    try {
-                        const feature = validWatershedFeatures[i];
-                        if (watershedUnion && watershedUnion.geometry && feature && feature.geometry) {
-                            const unionResult = turf.union(turf.featureCollection([watershedUnion, feature]));
-                            if (unionResult && unionResult.geometry) {
-                                watershedUnion = unionResult;
-                            }
-                        }
-                    } catch (e) {
-                        console.warn(`Error unioning watershed polygon ${i}:`, e);
-                    }
-                }
-            }
+            // null if the union fails: the query then uses the bounding box and
+            // the filter below checks each watershed polygon separately
+            watershedUnion = unionPolygonFeatures(validWatershedFeatures);
         }
     } catch (e) {
         console.warn('Error creating watershed union for parcels:', e);
@@ -1523,12 +1489,23 @@ async function fetchParcelsFromLinks() {
             return buildEnvelopeQueryGeometry();
         }
 
+        // ArcGIS reads clockwise rings as outer boundaries and counter-clockwise
+        // rings as holes; GeoJSON usually has the opposite. Orient explicitly so
+        // the service doesn't treat the watershed as a hole.
+        const orientRing = (ring, outer) => {
+            const isClockwise = signedRingArea(ring) < 0;
+            return isClockwise === outer ? ring : ring.slice().reverse();
+        };
+        const polygonRings = (poly) => poly
+            .filter(ring => Array.isArray(ring) && ring.length >= 4)
+            .map((ring, i) => orientRing(ring, i === 0));
+
         const geom = watershedUnion.geometry;
         if (geom.type === 'Polygon' && Array.isArray(geom.coordinates)) {
             return {
                 geometryType: 'esriGeometryPolygon',
                 geometry: {
-                    rings: geom.coordinates,
+                    rings: polygonRings(geom.coordinates),
                     spatialReference: { wkid: 4326 }
                 }
             };
@@ -1538,9 +1515,7 @@ async function fetchParcelsFromLinks() {
             const rings = [];
             geom.coordinates.forEach(poly => {
                 if (Array.isArray(poly)) {
-                    poly.forEach(ring => {
-                        if (Array.isArray(ring)) rings.push(ring);
-                    });
+                    rings.push(...polygonRings(poly));
                 }
             });
             if (rings.length > 0) {
@@ -1860,6 +1835,108 @@ async function fetchParcelsFromLinks() {
         throw pageError || new Error('Parcel service returned unsupported format');
     };
 
+    /**
+     * Fetch every parcel matching the query geometry: get all matching object
+     * IDs first (not capped by the service's maxRecordCount), then download them
+     * in batches no larger than the service allows. IDs a batch did not return
+     * (transfer limits) are requested again, so nothing is silently dropped.
+     */
+    const PARCEL_LIMIT = 100000;
+    const fetchAllByObjectIds = async (url, queryGeometry, linkIndex) => {
+        const idsPayload = await executeArcGISRequest(url, new URLSearchParams({
+            where: '1=1',
+            geometry: JSON.stringify(queryGeometry.geometry),
+            geometryType: queryGeometry.geometryType,
+            inSR: '4326',
+            spatialRel: 'esriSpatialRelIntersects',
+            returnIdsOnly: 'true',
+            f: 'json'
+        }));
+        if (idsPayload && idsPayload.error) {
+            const details = Array.isArray(idsPayload.error.details) ? idsPayload.error.details.filter(Boolean).join(' | ') : '';
+            const message = idsPayload.error.message || 'Unknown ArcGIS service error';
+            throw new Error(details ? `${message} (${details})` : message);
+        }
+        if (!idsPayload || !Array.isArray(idsPayload.objectIds)) {
+            if (idsPayload && idsPayload.objectIds === null) return []; // no matches
+            throw new Error('Service did not return object IDs');
+        }
+        
+        let objectIds = idsPayload.objectIds;
+        const oidField = idsPayload.objectIdFieldName || idsPayload.objectIdField || null;
+        if (objectIds.length === 0) return [];
+        if (objectIds.length > PARCEL_LIMIT) {
+            console.warn(`Source ${linkIndex + 1}: ${objectIds.length} parcels match; keeping the first ${PARCEL_LIMIT}.`);
+            objectIds = objectIds.slice(0, PARCEL_LIMIT);
+        }
+        
+        // Batch size: at most the service's maxRecordCount
+        let batchSize = 500;
+        try {
+            const info = await executeArcGISRequest(url.replace(/\/query$/, ''), new URLSearchParams({ f: 'json' }));
+            if (info && info.maxRecordCount > 0) {
+                batchSize = Math.min(batchSize, info.maxRecordCount);
+            }
+        } catch (e) {
+            // Keep the default batch size
+        }
+        
+        const fetchBatch = async (ids) => {
+            let features;
+            try {
+                ({ features } = await queryFeaturesWithFormats(url, {
+                    objectIds: ids.join(','),
+                    returnGeometry: 'true',
+                    outFields: '*',
+                    outSR: '4326'
+                }, 'json'));
+            } catch (e) {
+                if (ids.length === 1) throw e;
+                const mid = Math.ceil(ids.length / 2);
+                return (await fetchBatch(ids.slice(0, mid))).concat(await fetchBatch(ids.slice(mid)));
+            }
+            
+            // The server may return fewer features than requested; fetch the rest
+            if (oidField && features.length < ids.length && ids.length > 1) {
+                const received = new Set(features.map(f => f.properties && f.properties[oidField]));
+                const missing = ids.filter(id => !received.has(id));
+                if (missing.length === ids.length) {
+                    const mid = Math.ceil(ids.length / 2);
+                    return (await fetchBatch(ids.slice(0, mid))).concat(await fetchBatch(ids.slice(mid)));
+                }
+                if (missing.length > 0) {
+                    features = features.concat(await fetchBatch(missing));
+                }
+            }
+            return features;
+        };
+        
+        const batches = [];
+        for (let i = 0; i < objectIds.length; i += batchSize) {
+            batches.push(objectIds.slice(i, i + batchSize));
+        }
+        
+        // A few requests at a time
+        const results = new Array(batches.length);
+        let nextBatch = 0;
+        let fetchedCount = 0;
+        const worker = async () => {
+            while (nextBatch < batches.length) {
+                const index = nextBatch++;
+                results[index] = await fetchBatch(batches[index]);
+                fetchedCount += batches[index].length;
+                if (statusEl) {
+                    statusEl.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Source ${linkIndex + 1}: ${fetchedCount}/${objectIds.length} parcels fetched...`;
+                }
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(4, batches.length) }, worker));
+        
+        const features = [].concat(...results);
+        console.log(`Source ${linkIndex + 1}: ${objectIds.length} matching IDs, ${features.length} parcels downloaded`);
+        return features;
+    };
+
     const fetchByObjectIdChunks = async (url, baseParams, linkIndex) => {
         const idParams = {
             where: baseParams.where,
@@ -1928,6 +2005,7 @@ async function fetchParcelsFromLinks() {
         // Fetch from all provided links
         let allParcels = [];
         const sourceErrors = [];
+        const incompleteSources = [];
         const MAX_TOTAL_PARCELS = 100000;
         
         for (let linkIndex = 0; linkIndex < links.length; linkIndex++) {
@@ -1952,6 +2030,31 @@ async function fetchParcelsFromLinks() {
             const envelopeQueryGeometry = buildEnvelopeQueryGeometry();
             let queryGeometry = polygonQueryGeometry;
             let geometryFallbackUsed = false;
+            
+            // Preferred: complete fetch by object IDs (watershed polygon, then
+            // bounding box if the service rejects the polygon). Page through
+            // results only if the service can't list IDs.
+            const idQueryGeometries = polygonQueryGeometry.geometryType === 'esriGeometryPolygon'
+                ? [polygonQueryGeometry, envelopeQueryGeometry]
+                : [envelopeQueryGeometry];
+            for (const idGeometry of idQueryGeometries) {
+                try {
+                    sourceFeatures = await fetchAllByObjectIds(baseUrl, idGeometry, linkIndex);
+                    hasMore = false;
+                    break;
+                } catch (idError) {
+                    console.warn(`Source ${linkIndex + 1}: object ID query failed (${idGeometry.geometryType}).`, idError);
+                    sourceFeatures = [];
+                }
+            }
+            
+            // Paging fallback: skip repeats (services that ignore resultOffset)
+            const seenParcelKeys = new Set();
+            const parcelKey = (f) => {
+                const props = f.properties || {};
+                const key = f.id !== undefined ? f.id : (props.OBJECTID !== undefined ? props.OBJECTID : props.FID);
+                return key === undefined || key === null ? null : key;
+            };
             
             while (hasMore) {
                 const paramsBase = {
@@ -1979,10 +2082,23 @@ async function fetchParcelsFromLinks() {
                         throw new Error('Parcel service returned unsupported format');
                     }
 
+                    const newFeatures = pageFeatures.filter(f => {
+                        const key = parcelKey(f);
+                        if (key === null) return true;
+                        if (seenParcelKeys.has(key)) return false;
+                        seenParcelKeys.add(key);
+                        return true;
+                    });
+                    
                     if (pageFeatures.length === 0) {
                         hasMore = false;
+                    } else if (newFeatures.length === 0) {
+                        // Same page again: the service ignores paging
+                        console.warn(`Source ${linkIndex + 1} repeated a page; results may be incomplete.`);
+                        incompleteSources.push(linkIndex + 1);
+                        hasMore = false;
                     } else {
-                        sourceFeatures = sourceFeatures.concat(pageFeatures);
+                        sourceFeatures = sourceFeatures.concat(newFeatures);
                         offset += pageFeatures.length;
                         
                         if (statusEl) {
@@ -2171,6 +2287,10 @@ async function fetchParcelsFromLinks() {
         if (statusEl) {
             statusEl.className = 'file-status success';
             statusEl.innerHTML = `<i class="fas fa-check"></i> Fetched ${finalFeatures.length} parcels from ${links.length} source(s)`;
+            if (incompleteSources.length > 0) {
+                statusEl.className = 'file-status error';
+                statusEl.innerHTML += ` &mdash; source ${incompleteSources.join(', ')} limits query results, so some parcels may be missing`;
+            }
         }
         
         // Show parcel symbology controls
@@ -2198,6 +2318,42 @@ async function fetchParcelsFromLinks() {
 }
 
 /**
+ * Union polygon features into a single feature.
+ * Works with Turf 6 (union(a, b)) and Turf 7 (union(featureCollection)).
+ * Returns null if any step fails, so callers can fall back to checking
+ * each polygon separately.
+ */
+function unionPolygonFeatures(features) {
+    const polygons = (features || []).filter(f =>
+        f && f.geometry && /Polygon$/.test(f.geometry.type) &&
+        Array.isArray(f.geometry.coordinates) && f.geometry.coordinates.length > 0);
+    if (polygons.length === 0) return null;
+    if (polygons.length === 1) return polygons[0];
+    
+    // A correct union's bbox contains both inputs' bboxes
+    const covers = (outer, inner) => {
+        const a = turf.bbox(outer), b = turf.bbox(inner), eps = 1e-9;
+        return a[0] <= b[0] + eps && a[1] <= b[1] + eps && a[2] >= b[2] - eps && a[3] >= b[3] - eps;
+    };
+    
+    let result = polygons[0];
+    for (let i = 1; i < polygons.length; i++) {
+        const next = polygons[i];
+        let merged = null;
+        try { merged = turf.union(result, next); } catch (e) { /* Turf 7 signature */ }
+        if (!merged || !merged.geometry || !covers(merged, next) || !covers(merged, result)) {
+            try { merged = turf.union(turf.featureCollection([result, next])); } catch (e) { merged = null; }
+        }
+        if (!merged || !merged.geometry) {
+            console.warn(`Could not union watershed polygon ${i}`);
+            return null;
+        }
+        result = merged;
+    }
+    return result;
+}
+
+/**
  * Filter municipalities to those that intersect watershed polygon (keep original geometry)
  */
 function filterMunicipalitiesByWatershed(municipalityFeatures, watershedData) {
@@ -2214,15 +2370,11 @@ function filterMunicipalitiesByWatershed(municipalityFeatures, watershedData) {
             watershedPolygon = watershedData.features[0];
         } else {
             // Union multiple polygons
-            watershedPolygon = watershedData.features[0];
-            for (let i = 1; i < watershedData.features.length; i++) {
-                try {
-                    watershedPolygon = turf.union(turf.featureCollection([watershedPolygon, watershedData.features[i]]));
-                } catch (e) {
-                    console.warn('Error unioning watershed polygons:', e);
-                }
-            }
+            watershedPolygon = unionPolygonFeatures(watershedData.features);
         }
+        const intersectsAny = (feature) => watershedPolygon
+            ? turf.booleanIntersects(feature, watershedPolygon)
+            : watershedData.features.some(ws => ws && ws.geometry && turf.booleanIntersects(feature, ws));
         
         // Filter municipalities - keep original geometry if they intersect
         const filtered = [];
@@ -2230,7 +2382,7 @@ function filterMunicipalitiesByWatershed(municipalityFeatures, watershedData) {
         municipalityFeatures.forEach(municipality => {
             try {
                 // Check if municipality intersects watershed
-                if (turf.booleanIntersects(municipality, watershedPolygon)) {
+                if (intersectsAny(municipality)) {
                     filtered.push(municipality);
                 }
             } catch (e) {
@@ -2238,7 +2390,8 @@ function filterMunicipalitiesByWatershed(municipalityFeatures, watershedData) {
                 // Try a simpler check: does the centroid fall inside?
                 try {
                     const centroid = turf.centroid(municipality);
-                    if (turf.booleanPointInPolygon(centroid, watershedPolygon)) {
+                    const polygons = watershedPolygon ? [watershedPolygon] : watershedData.features;
+                    if (polygons.some(ws => ws && ws.geometry && turf.booleanPointInPolygon(centroid, ws))) {
                         filtered.push(municipality);
                     }
                 } catch (e2) {
@@ -2302,14 +2455,7 @@ function clipStreamsToWatershed(streamsData, watershedData) {
             watershedPolygon = watershedData.features[0];
         } else {
             // Union multiple polygons
-            watershedPolygon = watershedData.features[0];
-            for (let i = 1; i < watershedData.features.length; i++) {
-                try {
-                    watershedPolygon = turf.union(watershedPolygon, watershedData.features[i]);
-                } catch (e) {
-                    console.warn('Union failed for polygon', i);
-                }
-            }
+            watershedPolygon = unionPolygonFeatures(watershedData.features) || watershedData.features[0];
         }
         
         // Clip each stream line

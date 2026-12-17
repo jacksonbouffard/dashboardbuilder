@@ -33,17 +33,29 @@ const PreviewMode = {
         this.createMap();
         this.createLayers();
         this.initPopup();
-        this.initLightbox();
         this.initFilters();
-        this.initSidebarToggle();
-        this.initDownloadButton();
-        this.initResetExtentButton();
-        this.updateFeatureCounter();
         
-        // Initialize symbology panel
-        if (typeof initSymbologyPanel === 'function') {
-            initSymbologyPanel();
+        // Buttons and inputs are static: bind their listeners only on the
+        // first preview, or a second preview would toggle them twice.
+        if (!this._domBound) {
+            this.initLightbox();
+            this.bindFilterControls();
+            this.initSidebarToggle();
+            this.initDownloadButton();
+            this.initResetExtentButton();
+            if (typeof initSymbologyPanel === 'function') {
+                initSymbologyPanel();
+            }
+            this._domBound = true;
+        } else if (document.getElementById('symbology-panel').dataset.initialized) {
+            // Refresh field lists/legends for the current data and mappings
+            updatePointsColorFieldOptions();
+            updateStreamsColorFieldOptions();
+            updateSymbologyPreviews();
         }
+        
+        // Start each preview with no filters applied
+        this.clearFilters();
     },
     
     /**
@@ -456,7 +468,10 @@ const PreviewMode = {
      * Initialize popup
      */
     initPopup: function() {
-        const container = document.getElementById('popup');
+        // OpenLayers takes the popup element out of the page when the map is
+        // destroyed; keep a reference so cleanup() can put it back.
+        const container = this.popupElement || document.getElementById('popup');
+        this.popupElement = container;
         const content = document.getElementById('popup-content');
         const closer = document.getElementById('popup-closer');
         
@@ -766,6 +781,14 @@ const PreviewMode = {
         // Hide municipality filter if not mapped
         this.hideUnmappedFilters();
         
+        // Show has-photos toggle only if Photos is mapped
+        this.initHasPhotosToggle();
+    },
+    
+    /**
+     * Bind filter control listeners (once; elements are static)
+     */
+    bindFilterControls: function() {
         // Setup collapsible labels
         this.initCollapsibleLabels();
         
@@ -775,8 +798,14 @@ const PreviewMode = {
         // Initialize ID search
         this.initIdSearch();
         
-        // Initialize has photos toggle
-        this.initHasPhotosToggle();
+        // Has photos toggle
+        const toggle = document.getElementById('filter-has-photos');
+        if (toggle) {
+            toggle.addEventListener('change', () => {
+                this.activeFilters.hasPhotos = toggle.checked;
+                this.applyFilters();
+            });
+        }
         
         // Clear all filters button
         document.getElementById('clear-all-filters-btn').addEventListener('click', () => {
@@ -813,16 +842,7 @@ const PreviewMode = {
                              BuilderState.fieldMappings.Photos && 
                              BuilderState.fieldMappings.Photos !== '';
         
-        if (photosMapped) {
-            filterGroup.style.display = 'block';
-            
-            toggle.addEventListener('change', () => {
-                this.activeFilters.hasPhotos = toggle.checked;
-                this.applyFilters();
-            });
-        } else {
-            filterGroup.style.display = 'none';
-        }
+        filterGroup.style.display = photosMapped ? 'block' : 'none';
     },
     
     /**
@@ -850,26 +870,26 @@ const PreviewMode = {
                                BuilderState.fieldMappings.Priority !== '';
         
         // Hide municipality filter if not mapped
-        if (municipalityGroup && !municipalityMapped) {
+        if (municipalityGroup) {
             const filterGroup = municipalityGroup.closest('.filter-group');
             if (filterGroup) {
-                filterGroup.style.display = 'none';
+                filterGroup.style.display = municipalityMapped ? '' : 'none';
             }
         }
         
         // Hide watershed filter if not mapped
-        if (watershedGroup && !watershedMapped) {
+        if (watershedGroup) {
             const filterGroup = watershedGroup.closest('.filter-group');
             if (filterGroup) {
-                filterGroup.style.display = 'none';
+                filterGroup.style.display = watershedMapped ? '' : 'none';
             }
         }
         
         // Hide priority filter if not mapped
-        if (priorityGroup && !priorityMapped) {
+        if (priorityGroup) {
             const filterGroup = priorityGroup.closest('.filter-group');
             if (filterGroup) {
-                filterGroup.style.display = 'none';
+                filterGroup.style.display = priorityMapped ? '' : 'none';
             }
         }
     },
@@ -1629,9 +1649,22 @@ const PreviewMode = {
      */
     cleanup: function() {
         if (this.map) {
+            if (this.popup) {
+                this.popup.setPosition(undefined);
+                this.map.removeOverlay(this.popup);
+            }
             this.map.setTarget(null);
             this.map = null;
         }
+        this.popup = null;
+        
+        // Put the popup element back so the next preview can use it
+        const mapEl = document.getElementById('map');
+        if (this.popupElement && mapEl && !mapEl.contains(this.popupElement)) {
+            mapEl.appendChild(this.popupElement);
+        }
+        
+        this.closeLightbox();
         this.projectLayer = null;
         this.streamsLayer = null;
         this.watershedLayer = null;
@@ -1640,10 +1673,14 @@ const PreviewMode = {
         this.parcelHighlightLayer = null;
         this.highlightedParcelFeature = null;
         
-        // Reset sidebar state
+        // Reset sidebar and panel state
         document.getElementById('utility-bar').classList.add('collapsed');
-        document.getElementById('sidebar-toggle').classList.remove('sidebar-open');
+        document.getElementById('sidebar-controls').classList.remove('sidebar-open');
         document.getElementById('feature-counter').classList.remove('sidebar-open');
+        const symbologyPanel = document.getElementById('symbology-panel');
+        if (symbologyPanel) symbologyPanel.classList.add('hidden');
+        const symbologyBtn = document.querySelector('#symbology-btn button');
+        if (symbologyBtn) symbologyBtn.classList.remove('active');
     }
 };
 
