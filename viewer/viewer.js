@@ -8,28 +8,16 @@
  * The file holds only data and settings. The dashboard itself is generated
  * here with the builder's own generator (builder/js/export-dashboard.js), so
  * it matches the standalone export and picks up fixes to the generator.
- * Generated files are served to an iframe as in-memory blob URLs; nothing is
- * uploaded or stored.
+ * DashboardFrame (builder/js/dashboard-frame.js) serves the generated files to
+ * an iframe as in-memory blob URLs; nothing is uploaded or stored.
  */
 
 // Read by the shared dashboard generator (same shape as the builder's state)
 let BuilderState = null;
 
-// Libraries hosted next to the viewer (relative to viewer/). SheetJS is not
-// listed, so it keeps its CDN URL.
-const VIEWER_LIBS = {
-    olCss: 'lib/ol.css',
-    layerSwitcherCss: 'lib/ol-layerswitcher.css',
-    fontAwesomeCss: 'lib/fontawesome/css/all.min.css',
-    proj4: 'lib/proj4.js',
-    ol: 'lib/ol.js',
-    layerSwitcher: 'lib/ol-layerswitcher.js',
-    turf: 'lib/turf.min.js'
-};
-
 const Viewer = {
     pendingBytes: null,   // encrypted file waiting for its password
-    objectUrls: [],
+    frame: null,          // DashboardFrame
 
     init: function() {
         this.el = {
@@ -164,48 +152,14 @@ const Viewer = {
         await PhotoStore.load(pkg.zip);
 
         const options = data.options || {};
-        ExportDashboard.renderOptions = { showAttribution: options.showAttribution !== false };
-        ExportDashboard._bundledLibs = Object.assign({}, VIEWER_LIBS);
-
-        const files = new Map();
-        ExportDashboard.buildDashboardFiles({ file: (path, content) => files.set(path, content) });
-
-        // Serve generated files and photos as blob URLs
-        this.revokeUrls();
-        const mimeType = path => path.endsWith('.js') ? 'text/javascript'
-            : path.endsWith('.css') ? 'text/css' : 'application/octet-stream';
-        const fileUrls = {};
-        const imageUrls = {};
-        files.forEach((content, path) => {
-            if (path === 'index.html' || path === 'README.txt') return;
-            const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType(path) });
-            const url = URL.createObjectURL(blob);
-            this.objectUrls.push(url);
-            if (path.startsWith('images/')) {
-                imageUrls[path.slice('images/'.length)] = url;
-            } else {
-                fileUrls[path] = url;
+        if (this.frame) this.frame.destroy();
+        this.frame = new DashboardFrame(this.el.frame, new URL('./', window.location.href).href);
+        this.frame.render({
+            renderOptions: {
+                showAttribution: options.showAttribution !== false,
+                showMapLegend: options.showMapLegend === true
             }
         });
-
-        const doc = new DOMParser().parseFromString(files.get('index.html'), 'text/html');
-        doc.querySelectorAll('script[src], link[href]').forEach(el => {
-            const attr = el.tagName === 'SCRIPT' ? 'src' : 'href';
-            const value = el.getAttribute(attr);
-            if (fileUrls[value]) el.setAttribute(attr, fileUrls[value]);
-        });
-
-        // Library paths resolve against the viewer folder
-        const base = doc.createElement('base');
-        base.href = new URL('./', window.location.href).href;
-        // Photo lookup for the dashboard (see photoSrc in the generated JS)
-        const imageScript = doc.createElement('script');
-        imageScript.textContent = 'window.DASHBOARD_IMAGES = ' +
-            JSON.stringify(imageUrls).replace(/</g, '\\u003c') + ';';
-        doc.head.prepend(imageScript);
-        doc.head.prepend(base);
-
-        this.el.frame.srcdoc = '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
 
         const title = BuilderState.dashboardConfig.title || 'Watershed Dashboard';
         document.title = title + ' - Dashboard Viewer';
@@ -213,15 +167,11 @@ const Viewer = {
         this.el.viewer.hidden = false;
     },
 
-    revokeUrls: function() {
-        this.objectUrls.forEach(url => URL.revokeObjectURL(url));
-        this.objectUrls = [];
-    },
-
     close: function() {
-        this.el.frame.removeAttribute('srcdoc');
-        this.el.frame.src = 'about:blank';
-        this.revokeUrls();
+        if (this.frame) {
+            this.frame.destroy();
+            this.frame = null;
+        }
         PhotoStore.clear();
         BuilderState = null;
         this.el.viewer.hidden = true;

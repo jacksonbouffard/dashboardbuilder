@@ -9,9 +9,7 @@
         <title>Watershed Dashboard Builder</title>
         
         <!-- OpenLayers CSS -->
-        <link rel="stylesheet" href="resources/ol.css">
         <link rel="stylesheet" href="resources/fontawesome-all.min.css">
-        <link rel="stylesheet" href="resources/ol-layerswitcher.css">
         
         <!-- JSZip for export -->
         <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -213,57 +211,24 @@
         
         <!-- Preview Screen -->
         <div id="preview-screen" style="display: none;">
-            <div id="map">
-                <div id="popup" class="ol-popup">
-                    <a href="#" id="popup-closer" class="ol-popup-closer"></a>
-                    <div id="popup-content"></div>
-                </div>
-                
-                <!-- Photo Lightbox -->
-                <div id="photo-lightbox" class="photo-lightbox hidden">
-                    <div class="lightbox-overlay"></div>
-                    <div class="lightbox-content">
-                        <button class="lightbox-close" title="Close">&times;</button>
-                        <img id="lightbox-image" src="" alt="Full size photo">
-                    </div>
-                </div>
-                
-                <!-- Symbology Button -->
-                <div id="symbology-btn">
-                    <div class="control-btn-wrapper">
-                        <button title="Layer Symbology"><i class="fas fa-palette"></i></button>
-                    </div>
-                </div>
-                
-                <!-- Dynamic Map Legend -->
-                <div id="map-legend" class="map-legend hidden">
-                    <div class="map-legend-header">
-                        <span class="map-legend-title">Legend</span>
-                        <button id="map-legend-close" class="map-legend-close">&times;</button>
-                    </div>
-                    <div id="map-legend-content" class="map-legend-content">
-                        <!-- Populated dynamically -->
-                    </div>
-                </div>
-            </div>
+            <!-- Generated dashboard (same code as the export) -->
+            <iframe id="preview-frame" class="preview-frame" title="Dashboard preview"></iframe>
             
-            <!-- Feature Counter -->
-            <div id="feature-counter">
-                <div class="counter-content">
-                    <div class="counter-title">Feature Counter</div>
-                    <div id="project-counter" class="counter-row"></div>
-                    <div class="counter-actions">
-                        <button id="download-data-btn" class="download-btn" title="Download filtered features">
-                            <i class="fas fa-download"></i> Download
-                        </button>
-                        <button id="export-dashboard-btn" class="export-btn" title="Export complete dashboard package">
-                            <i class="fas fa-box"></i> Export
-                        </button>
-                        <button type="button" class="export-btn save-settings-btn" title="Save field mappings, title and symbology to a file">
-                            <i class="fas fa-save"></i> Settings
-                        </button>
-                    </div>
-                </div>
+            <!-- Builder toolbar -->
+            <div id="preview-toolbar" class="preview-toolbar" role="toolbar" aria-label="Preview tools">
+                <button type="button" id="back-btn" class="toolbar-btn" title="Back to the upload screen">
+                    <i class="fas fa-arrow-left"></i> Back
+                </button>
+                <span class="toolbar-label">Preview</span>
+                <button type="button" id="symbology-toggle-btn" class="toolbar-btn" title="Layer symbology">
+                    <i class="fas fa-palette"></i> Symbology
+                </button>
+                <button type="button" class="toolbar-btn save-settings-btn" title="Save field mappings, title and symbology to a file">
+                    <i class="fas fa-save"></i> Settings
+                </button>
+                <button type="button" id="export-dashboard-btn" class="toolbar-btn toolbar-btn-primary" title="Export the dashboard">
+                    <i class="fas fa-box"></i> Export
+                </button>
             </div>
             
             <!-- Symbology Editor Panel -->
@@ -492,126 +457,6 @@
                 </div>
             </div>
             
-            <!-- Download Modal -->
-            <div id="download-modal" class="modal hidden">
-                <div class="modal-content">
-                    <div class="modal-header">
-                        <h3>Download Project Points</h3>
-                        <button class="modal-close">&times;</button>
-                    </div>
-                    <div class="modal-body">
-                        <p>Download the currently filtered project points.</p>
-                        <div class="download-config">
-                            <label for="download-filename">File Name:</label>
-                            <input type="text" id="download-filename" class="download-input" value="projects">
-                        </div>
-                        <div class="download-config">
-                            <label for="download-format">Format:</label>
-                            <select id="download-format" class="download-select">
-                                <option value="xlsx">Excel Spreadsheet (.xlsx)</option>
-                                <option value="csv">CSV - Comma Separated Values</option>
-                                <option value="geojson">GeoJSON - Geographic JSON</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="modal-footer">
-                        <button id="download-cancel-btn" class="modal-btn cancel-btn">Cancel</button>
-                        <button id="download-confirm-btn" class="modal-btn confirm-btn"><i class="fas fa-download"></i> Download</button>
-                    </div>
-                </div>
-            </div>
-            
-            <!-- Filter Sidebar -->
-            <div id="utility-bar" class="utility-bar collapsed">
-                <div class="utility-bar-header">
-                    <button id="clear-all-filters-btn" class="clear-all-filters-btn" title="Reset all filters">
-                        <i class="fas fa-undo"></i> Clear Filters
-                    </button>
-                    <button id="zoom-to-filtered-btn" class="zoom-btn" title="Zoom to filtered features">
-                        <i class="fas fa-search-plus"></i> Zoom
-                    </button>
-                    <button id="reset-extent-btn" class="reset-extent-btn" title="Reset map to default extent">
-                        <i class="fas fa-expand"></i> Reset
-                    </button>
-                </div>
-                
-                <!-- Close button (lip) for sidebar -->
-                <button id="utility-bar-close" class="utility-bar-close" title="Close sidebar">&times;</button>
-                
-                <div class="utility-bar-section" id="utility-bar-filters">
-                    <h3>Project Filters</h3>
-                    
-                    <div class="filter-group">
-                        <label class="collapsible-label" data-target="filter-project-type">
-                            <span>Project Type:</span>
-                            <span class="collapse-icon">▼</span>
-                        </label>
-                        <div class="checkbox-group" id="filter-project-type">
-                            <!-- Populated dynamically -->
-                        </div>
-                    </div>
-                    
-                    <div class="filter-group">
-                        <label class="collapsible-label" data-target="filter-municipality">
-                            <span>Municipality:</span>
-                            <span class="collapse-icon collapsed">▼</span>
-                        </label>
-                        <div class="checkbox-group collapsed" id="filter-municipality">
-                            <!-- Populated dynamically -->
-                        </div>
-                    </div>
-                    
-                    <div class="filter-group">
-                        <label class="collapsible-label" data-target="filter-watershed">
-                            <span>Watershed:</span>
-                            <span class="collapse-icon collapsed">▼</span>
-                        </label>
-                        <div class="checkbox-group collapsed" id="filter-watershed">
-                            <!-- Populated dynamically -->
-                        </div>
-                    </div>
-                    
-                    <div class="filter-group">
-                        <label class="collapsible-label" data-target="filter-priority">
-                            <span>Priority:</span>
-                            <span class="collapse-icon collapsed">▼</span>
-                        </label>
-                        <div class="checkbox-group collapsed" id="filter-priority">
-                            <!-- Populated dynamically -->
-                        </div>
-                    </div>
-                    
-                    <div class="filter-group">
-                        <label for="filter-id-search">ID Search:</label>
-                        <input type="text" id="filter-id-search" class="filter-input" placeholder="Search by ID...">
-                    </div>
-                    
-                    <div class="filter-group">
-                        <label for="filter-search">Landowner Search:</label>
-                        <input type="text" id="filter-search" class="filter-input" placeholder="Search by landowner name...">
-                    </div>
-                    
-                    <div class="filter-group filter-toggle-group" id="filter-has-photos-group" style="display: none;">
-                        <label class="toggle-label">
-                            <span>Has Photos:</span>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="filter-has-photos">
-                                <span class="toggle-slider"></span>
-                            </label>
-                        </label>
-                    </div>
-                </div>
-            </div>
-            
-            <!-- Sidebar Toggle and Back Button Container -->
-            <div id="sidebar-controls" class="sidebar-controls">
-                <div class="control-btn-wrapper">
-                    <button id="sidebar-toggle-btn" class="utility-bar-toggle" title="Toggle filters"><i class="fas fa-bars"></i></button>
-                </div>
-                <div class="control-btn-wrapper">
-                    <button id="back-btn" class="back-btn" title="Back to upload screen"><i class="fas fa-arrow-left"></i></button>
-                </div>
-            </div>
         </div>
         
         <!-- Export Modal -->
@@ -686,9 +531,6 @@
         <!-- Scripts -->
         <script src="resources/proj4.js"></script>
         <script>proj4.defs('EPSG:3857','+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +wktext +no_defs');</script>
-        <script src="resources/ol.js"></script>
-        <script src="resources/ol-layerswitcher.js"></script>
-        <script src="resources/functions.js"></script>
         
         <!-- Builder Scripts -->
         <script src="js/photo-store.js"></script>
@@ -698,5 +540,6 @@
         <script src="js/settings-io.js"></script>
         <script src="js/preview-mode.js"></script>
         <script src="js/export-dashboard.js"></script>
+        <script src="js/dashboard-frame.js"></script>
     </body>
 </html>

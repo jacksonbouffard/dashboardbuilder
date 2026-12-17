@@ -201,6 +201,14 @@ const ExportDashboard = {
     /**
      * Show the "Powered by" attribution? (viewer passes it via renderOptions)
      */
+    getShowMapLegend: function() {
+        if (this.renderOptions && typeof this.renderOptions.showMapLegend === 'boolean') {
+            return this.renderOptions.showMapLegend;
+        }
+        const checkbox = document.getElementById('show-map-legend');
+        return checkbox ? checkbox.checked : false;
+    },
+    
     getShowAttribution: function() {
         if (this.renderOptions && typeof this.renderOptions.showAttribution === 'boolean') {
             return this.renderOptions.showAttribution;
@@ -215,20 +223,22 @@ const ExportDashboard = {
      * Used by the standalone ZIP export and by the hosted viewer.
      * @returns {{hasPhotos: boolean, imageCount: number}}
      */
-    buildDashboardFiles: function(target, onProgress) {
+    buildDashboardFiles: function(target, onProgress, options) {
         const progress = onProgress || function() {};
+        // options.layerFile lets the preview/viewer reuse already-built layer files
+        const layerFile = (options && options.layerFile) || ((name, data) => this.generateLayerJS(name, data));
         const hasMunicipalities = BuilderState.municipalityData && BuilderState.municipalityData.features.length > 0;
         const hasParcels = BuilderState.parcelData && BuilderState.parcelData.features.length > 0;
         
         progress(10, 'Generating layer files...');
-        target.file('layers/project_points.js', this.generateLayerJS('project_points', BuilderState.projectsData));
-        target.file('layers/streams.js', this.generateLayerJS('streams', BuilderState.streamsData));
-        target.file('layers/watershed_boundary.js', this.generateLayerJS('watershed_boundary', BuilderState.watershedData));
+        target.file('layers/project_points.js', layerFile('project_points', BuilderState.projectsData));
+        target.file('layers/streams.js', layerFile('streams', BuilderState.streamsData));
+        target.file('layers/watershed_boundary.js', layerFile('watershed_boundary', BuilderState.watershedData));
         if (hasMunicipalities) {
-            target.file('layers/municipalities.js', this.generateLayerJS('municipalities', BuilderState.municipalityData));
+            target.file('layers/municipalities.js', layerFile('municipalities', BuilderState.municipalityData));
         }
         if (hasParcels) {
-            target.file('layers/parcels.js', this.generateLayerJS('parcels', BuilderState.parcelData));
+            target.file('layers/parcels.js', layerFile('parcels', BuilderState.parcelData));
         }
         target.file('layers/layers.js', this.generateLayersConfig());
         
@@ -3007,6 +3017,12 @@ function initMap() {
     initialExtent = extent;
     map.getView().fit(extent, { padding: [50, 50, 50, 50] });
     
+    // Builder preview keeps the view when it redraws after a style change
+    if (window.DASHBOARD_INITIAL_VIEW && window.DASHBOARD_INITIAL_VIEW.center) {
+        map.getView().setCenter(window.DASHBOARD_INITIAL_VIEW.center);
+        map.getView().setZoom(window.DASHBOARD_INITIAL_VIEW.zoom);
+    }
+    
     // Add layer switcher
     var layerSwitcher = new ol.control.LayerSwitcher({
         tipLabel: 'Layers',
@@ -3821,6 +3837,13 @@ function initLegend() {
     
     // Build legend content
     updateLegendContent();
+    
+    // "Show legend on map" option from the builder
+    if (${this.getShowMapLegend() ? 'true' : 'false'}) {
+        legendVisible = true;
+        toggleLegend(true);
+        if (toggleBtn) toggleBtn.classList.add('active');
+    }
 }
 
 function toggleLegend(show) {

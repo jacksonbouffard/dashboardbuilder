@@ -232,7 +232,6 @@ const SettingsIO = {
         if (document.body.classList.contains('preview-active')) {
             if (typeof updatePointsColorFieldOptions === 'function') updatePointsColorFieldOptions();
             if (typeof updateStreamsColorFieldOptions === 'function') updateStreamsColorFieldOptions();
-            if (typeof updateMapLegend === 'function') updateMapLegend();
             if (typeof PreviewMode !== 'undefined' && PreviewMode.updateLayerStyle) {
                 ['watershed', 'municipalities', 'parcels', 'streams', 'points']
                     .forEach(layer => PreviewMode.updateLayerStyle(layer));
