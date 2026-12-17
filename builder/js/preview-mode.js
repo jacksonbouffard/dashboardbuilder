@@ -8,7 +8,8 @@
  * Shows the dashboard exactly as it will be exported: the generated
  * dashboard runs in an iframe (DashboardFrame), with the builder's own
  * toolbar and symbology panel on top. Symbology changes redraw the preview
- * after a short pause, keeping the current map view.
+ * after a short pause: the new version loads behind the current one and
+ * fades in, keeping the map view, visible layers and legend.
  */
 const PreviewMode = {
     frame: null,
@@ -30,7 +31,11 @@ const PreviewMode = {
             // Every symbology control lives in the panel: redraw after edits.
             // Controls update BuilderState in their own handlers first.
             ['input', 'change'].forEach(type => {
-                panel.addEventListener(type, () => this.scheduleRefresh());
+                panel.addEventListener(type, (e) => {
+                    // The legend checkbox sets the legend; don't carry the old state over it
+                    if (e.target && e.target.id === 'show-map-legend') this._legendChanged = true;
+                    this.scheduleRefresh();
+                });
             });
             if (typeof initSymbologyPanel === 'function') initSymbologyPanel();
             if (typeof makePanelDraggable === 'function') {
@@ -54,8 +59,10 @@ const PreviewMode = {
     refresh: function(keepView) {
         clearTimeout(this._refreshTimer);
         if (!this.frame) return;
-        const view = keepView ? this.frame.getView() : null;
-        this.frame.render({ initialView: view });
+        const state = keepView ? this.frame.getState() : null;
+        if (state && this._legendChanged) delete state.legend;
+        this._legendChanged = false;
+        this.frame.render({ initialView: state, smooth: keepView });
     },
 
     scheduleRefresh: function() {

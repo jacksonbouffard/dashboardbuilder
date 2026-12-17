@@ -14,9 +14,10 @@
  * @param {string} libBase - absolute URL of the folder that holds lib/ (viewer/)
  */
 function DashboardFrame(iframe, libBase) {
-    this.iframe = iframe;
+    this.iframe = iframe;          // the visible frame
+    this.pending = null;           // { frame, urls } loading behind it (smooth renders)
     this.libBase = libBase;
-    this.renderUrls = [];          // revoked when the next render replaces them
+    this.renderUrls = [];          // files of the visible render; revoked when replaced
     this.cachedUrls = [];          // layer data and photos, kept across renders
     this.layerBlobs = new WeakMap(); // FeatureCollection -> Blob of its layer JS
     this.blobUrls = new WeakMap();   // Blob -> object URL
@@ -44,21 +45,36 @@ DashboardFrame.prototype._cachedUrl = function(blob) {
 };
 
 /**
- * Current map view in the frame, to keep it when re-rendering
- * @returns {{center: number[], zoom: number}|null}
+ * State of the visible dashboard to carry into the next render: map view,
+ * which layers are on (base map, overlays, data layers) and the legend
+ * @returns {{center: number[], zoom: number, layers: Object, legend: boolean}|null}
  */
-DashboardFrame.prototype.getView = function() {
+DashboardFrame.prototype.getState = function() {
     try {
         const win = this.iframe.contentWindow;
         if (win && win.map && typeof win.map.getView === 'function') {
             const view = win.map.getView();
-            return { center: view.getCenter(), zoom: view.getZoom() };
+            const layers = {};
+            win.map.getLayers().forEach(function walk(layer) {
+                const title = layer.get('title');
+                if (title) layers[title] = layer.getVisible();
+                if (layer.getLayers) layer.getLayers().forEach(walk);
+            });
+            return {
+                center: view.getCenter(),
+                zoom: view.getZoom(),
+                layers: layers,
+                legend: typeof win.legendVisible === 'boolean' ? win.legendVisible : undefined
+            };
         }
     } catch (e) {
         // Frame not ready
     }
     return null;
 };
+
+// Backwards-compatible name
+DashboardFrame.prototype.getView = DashboardFrame.prototype.getState;
 
 /**
  * Generate the dashboard from the current BuilderState and show it
@@ -82,8 +98,7 @@ DashboardFrame.prototype.render = function(options) {
     const files = new Map();
     ExportDashboard.buildDashboardFiles({ file: (path, content) => files.set(path, content) }, null, { layerFile });
 
-    const previousUrls = this.renderUrls;
-    this.renderUrls = [];
+    const urls = [];
     const mimeType = path => path.endsWith('.js') ? 'text/javascript'
         : path.endsWith('.css') ? 'text/css' : 'application/octet-stream';
     const fileUrls = {};
@@ -95,7 +110,7 @@ DashboardFrame.prototype.render = function(options) {
             url = this._cachedUrl(content);
         } else {
             url = URL.createObjectURL(new Blob([content], { type: mimeType(path) }));
-            this.renderUrls.push(url);
+            urls.push(url);
         }
         if (path.startsWith('images/')) {
             imageUrls[path.slice('images/'.length)] = url;
@@ -122,17 +137,78 @@ DashboardFrame.prototype.render = function(options) {
     doc.head.prepend(setup);
     doc.head.prepend(base);
 
-    // Free the previous render's files once the new one has loaded
-    this.iframe.addEventListener('load', () => {
-        previousUrls.forEach(url => URL.revokeObjectURL(url));
+    const html = '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
+    const smooth = options.smooth && this.iframe.hasAttribute('srcdoc');
+    if (!smooth) {
+        this._cancelPending();
+        const previousUrls = this.renderUrls;
+        this.renderUrls = urls;
+        this.iframe.addEventListener('load', () => {
+            previousUrls.forEach(url => URL.revokeObjectURL(url));
+        }, { once: true });
+        this.iframe.srcdoc = html;
+        return;
+    }
+
+    // Smooth: load the new dashboard in a hidden frame on top, then fade it
+    // in once its map has drawn, so the preview never goes blank
+    this._cancelPending();
+    const next = this.iframe.cloneNode(false);
+    next.removeAttribute('srcdoc');
+    next.removeAttribute('id');
+    next.style.opacity = '0';
+    next.style.pointerEvents = 'none';
+    next.style.transition = 'opacity 0.18s ease';
+    this.iframe.parentNode.insertBefore(next, this.iframe.nextSibling);
+    const pending = { frame: next, urls: urls };
+    this.pending = pending;
+
+    const reveal = () => {
+        if (this.pending !== pending) return;  // superseded by a newer render
+        this.pending = null;
+        const old = this.iframe;
+        const oldUrls = this.renderUrls;
+        next.id = old.id;
+        old.removeAttribute('id');
+        next.style.opacity = '1';
+        next.style.pointerEvents = '';
+        this.iframe = next;
+        this.renderUrls = urls;
+        setTimeout(() => {
+            old.remove();
+            oldUrls.forEach(url => URL.revokeObjectURL(url));
+            next.style.transition = '';
+        }, 220);
+    };
+    next.addEventListener('load', () => {
+        let win = null;
+        try { win = next.contentWindow; } catch (e) { win = null; }
+        if (!win || !win.map || typeof win.map.once !== 'function') {
+            reveal();
+            return;
+        }
+        const fallback = setTimeout(reveal, 1500);  // tiles slow or offline
+        win.map.once('rendercomplete', () => {
+            clearTimeout(fallback);
+            reveal();
+        });
+        win.map.render();
     }, { once: true });
-    this.iframe.srcdoc = '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
+    next.srcdoc = html;
+};
+
+DashboardFrame.prototype._cancelPending = function() {
+    if (!this.pending) return;
+    this.pending.frame.remove();
+    this.pending.urls.forEach(url => URL.revokeObjectURL(url));
+    this.pending = null;
 };
 
 /**
  * Clear the frame and free all blob URLs
  */
 DashboardFrame.prototype.destroy = function() {
+    this._cancelPending();
     this.iframe.removeAttribute('srcdoc');
     this.iframe.src = 'about:blank';
     this.renderUrls.concat(this.cachedUrls).forEach(url => URL.revokeObjectURL(url));
