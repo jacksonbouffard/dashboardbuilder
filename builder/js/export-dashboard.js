@@ -3992,15 +3992,98 @@ function fitProjectPanelWidth(table) {
     panel.style.width = width + 'px';
 }
 
+// Zoom to a project from the list and center its popup in the open part
+// of the map (beside the project panel), both across and down
 function zoomToProject(feature) {
     var geometry = feature.getGeometry();
     var coordinate = geometry.getType() === 'Point'
         ? geometry.getCoordinates()
         : ol.extent.getCenter(geometry.getExtent());
     var view = map.getView();
-    view.animate({ center: coordinate, zoom: Math.max(view.getZoom(), 16), duration: 400 });
-    showPopup(feature, coordinate);
+    view.cancelAnimations();
     if (typeof highlightParcelAtPoint === 'function') highlightParcelAtPoint(feature);
+    var zoom = Math.max(view.getZoom(), 16);
+    
+    // Place the popup ourselves: auto-pan would only nudge it on screen
+    var autoPan = popup.autoPan;
+    popup.autoPan = undefined;
+    showPopup(feature, coordinate);
+    popup.autoPan = autoPan;
+    
+    whenPopupImagesReady(function() {
+        centerPopupInOpenArea(coordinate, zoom);
+    });
+}
+
+// The part of the map not covered by the project panel, sidebar, buttons
+// or scale bar (in map pixels)
+function openMapArea() {
+    var mapRect = map.getTargetElement().getBoundingClientRect();
+    var area = { left: 10, right: mapRect.width - 70, top: 10, bottom: mapRect.height - 44 };
+    ['project-panel', 'utility-bar'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (!el || el.classList.contains('hidden') || el.classList.contains('collapsed')) return;
+        area.left = Math.max(area.left, el.getBoundingClientRect().right - mapRect.left + 12);
+    });
+    if (area.right - area.left < 240) {  // panel fills the map: use all of it
+        area.left = 10;
+        area.right = mapRect.width - 10;
+    }
+    return area;
+}
+
+function centerPopupInOpenArea(coordinate, zoom) {
+    var view = map.getView();
+    var mapRect = map.getTargetElement().getBoundingClientRect();
+    var box = document.getElementById('popup').getBoundingClientRect();
+    var point = map.getPixelFromCoordinate(coordinate);
+    if (!point || !box.width) {
+        view.animate({ center: coordinate, zoom: zoom, duration: 450 });
+        return;
+    }
+    // Popup center relative to its point, in screen pixels (same at any zoom)
+    var offsetX = box.left - mapRect.left + box.width / 2 - point[0];
+    var offsetY = box.top - mapRect.top + box.height / 2 - point[1];
+    
+    var area = openMapArea();
+    var popupCenterX = (area.left + area.right) / 2;
+    var popupCenterY = (area.top + area.bottom) / 2;
+    // A popup taller than the area keeps its top visible
+    if (box.height > area.bottom - area.top) popupCenterY = area.top + box.height / 2;
+    
+    // Where the point must land, then the map center that puts it there
+    var targetX = popupCenterX - offsetX;
+    var targetY = popupCenterY - offsetY;
+    var size = map.getSize();
+    var resolution = view.getResolutionForZoom(zoom);
+    var center = [
+        coordinate[0] - (targetX - size[0] / 2) * resolution,
+        coordinate[1] + (targetY - size[1] / 2) * resolution
+    ];
+    view.animate({ center: center, zoom: zoom, duration: 450 });
+}
+
+// Photos change the popup's height; measure once they have loaded
+function whenPopupImagesReady(callback) {
+    var pending = Array.prototype.filter.call(
+        document.querySelectorAll('#popup-content img'), function(img) { return !img.complete; });
+    var done = false;
+    function finish() {
+        if (done) return;
+        done = true;
+        requestAnimationFrame(callback);
+    }
+    if (pending.length === 0) {
+        finish();
+        return;
+    }
+    var remaining = pending.length;
+    pending.forEach(function(img) {
+        var settle = function() { if (--remaining === 0) finish(); };
+        img.addEventListener('load', settle, { once: true });
+        img.addEventListener('error', settle, { once: true });
+    });
+    setTimeout(finish, 500);
 }
 
 // ========================================
