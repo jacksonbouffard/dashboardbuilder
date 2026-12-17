@@ -41,7 +41,8 @@ const Viewer = {
             passwordForm: document.getElementById('password-form'),
             passwordInput: document.getElementById('password-input'),
             status: document.getElementById('status'),
-            closeBtn: document.getElementById('close-btn')
+            closeBtn: document.getElementById('close-btn'),
+            closeDialog: document.getElementById('close-dialog')
         };
 
         this.el.fileInput.addEventListener('change', (e) => {
@@ -74,7 +75,18 @@ const Viewer = {
             this.submitPassword();
         });
 
-        this.el.closeBtn.addEventListener('click', () => this.close());
+        // Ask before closing
+        this.el.closeBtn.addEventListener('click', () => {
+            if (typeof this.el.closeDialog.showModal === 'function') {
+                this.el.closeDialog.returnValue = '';
+                this.el.closeDialog.showModal();
+            } else if (window.confirm('Close this dashboard?')) {
+                this.close();
+            }
+        });
+        this.el.closeDialog.addEventListener('close', () => {
+            if (this.el.closeDialog.returnValue === 'close') this.close();
+        });
     },
 
     setStatus: function(message, type) {

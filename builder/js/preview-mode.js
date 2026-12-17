@@ -33,6 +33,9 @@ const PreviewMode = {
         this.createMap();
         this.createLayers();
         this.initPopup();
+        if (typeof installMeasureTool === 'function') {
+            installMeasureTool(this.map, { top: '220px' });
+        }
         this.initFilters();
         
         // Buttons and inputs are static: bind their listeners only on the
@@ -45,6 +48,12 @@ const PreviewMode = {
             this.initResetExtentButton();
             if (typeof initSymbologyPanel === 'function') {
                 initSymbologyPanel();
+            }
+            if (typeof makePanelDraggable === 'function') {
+                makePanelDraggable(document.getElementById('symbology-panel'),
+                    document.querySelector('#symbology-panel .symbology-panel-header'));
+                makePanelDraggable(document.getElementById('map-legend'),
+                    document.querySelector('#map-legend .map-legend-header'));
             }
             this._domBound = true;
         } else if (document.getElementById('symbology-panel').dataset.initialized) {
@@ -493,6 +502,7 @@ const PreviewMode = {
         
         // Click handler
         this.map.on('singleclick', (evt) => {
+            if (this.map.get('measuring')) return;
             const feature = this.map.forEachFeatureAtPixel(evt.pixel, function(feature, layer) {
                 // Only return features from project layer
                 if (layer === this.projectLayer) {

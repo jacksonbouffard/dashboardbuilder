@@ -104,6 +104,7 @@ const ExportDashboard = {
      * Hide export modal
      */
     hideModal: function() {
+        if (this._exporting) return;
         const modal = document.getElementById('export-modal');
         modal.classList.add('hidden');
         this.hideProgress();
@@ -125,9 +126,17 @@ const ExportDashboard = {
             radio.onchange = () => this.updateFormatOptions();
         });
         
-        modal.onclick = (e) => {
-            if (e.target === modal) this.hideModal();
-        };
+        // No closing on backdrop clicks: a drag that ends outside the dialog
+        // (e.g. selecting the file name) used to close it. Esc still closes.
+        modal.onclick = null;
+        if (!this._escBound) {
+            this._escBound = true;
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && !modal.classList.contains('hidden') && !this._exporting) {
+                    this.hideModal();
+                }
+            });
+        }
     },
     
     /**
@@ -150,6 +159,15 @@ const ExportDashboard = {
     /**
      * Show progress bar
      */
+    // Lock the dialog while an export runs
+    setExporting: function(exporting) {
+        this._exporting = exporting;
+        ['export-modal-close', 'export-cancel-btn', 'export-confirm-btn'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.disabled = exporting;
+        });
+    },
+    
     showProgress: function(text) {
         const progress = document.getElementById('export-progress');
         const progressText = document.getElementById('progress-text');
@@ -273,6 +291,7 @@ const ExportDashboard = {
         }
         
         this.showProgress('Creating dashboard package...');
+        this.setExporting(true);
         
         try {
             const zip = new JSZip();
@@ -290,6 +309,7 @@ const ExportDashboard = {
             this.updateProgress(100, 'Download starting...');
             this.downloadBlob(content, `${filename}.zip`);
             
+            this.setExporting(false);
             setTimeout(() => {
                 this.hideModal();
                 const photoMsg = result.imageCount > 0 ? ` Includes ${result.imageCount} photos.` : '';
@@ -301,6 +321,7 @@ const ExportDashboard = {
             
         } catch (error) {
             console.error('Export error:', error);
+            this.setExporting(false);
             alert('Error exporting dashboard: ' + error.message);
             this.hideProgress();
         }
@@ -323,6 +344,7 @@ const ExportDashboard = {
         }
         
         this.showProgress('Creating viewer file...');
+        this.setExporting(true);
         try {
             const showLegend = document.getElementById('show-map-legend');
             const dashboard = {
@@ -359,6 +381,7 @@ const ExportDashboard = {
             this.downloadBlob(new Blob([bytes], { type: 'application/octet-stream' }),
                 filename + DashboardPackage.EXTENSION);
             
+            this.setExporting(false);
             setTimeout(() => {
                 this.hideModal();
                 const photoMsg = images.length > 0 ? ` Includes ${images.length} photos.` : '';
@@ -367,6 +390,7 @@ const ExportDashboard = {
             }, 500);
         } catch (error) {
             console.error('Viewer export error:', error);
+            this.setExporting(false);
             alert('Error creating viewer file: ' + error.message);
             this.hideProgress();
         }
@@ -2948,6 +2972,11 @@ document.addEventListener('DOMContentLoaded', function() {
     initMap();
 });
 
+// Shared map tools (builder/js/map-tools.js)
+${installMeasureTool.toString()}
+
+${makePanelDraggable.toString()}
+
 var map;
 var popup;
 var initialExtent;
@@ -3007,6 +3036,10 @@ function initMap() {
     // Initialize legend
     initLegend();
     
+    // Measure tool and draggable legend
+    installMeasureTool(map, { top: '160px' });
+    makePanelDraggable(document.getElementById('map-legend'), document.querySelector('#map-legend .map-legend-header'));
+    
     // Update feature counter
     updateFeatureCounter();
 }
@@ -3032,6 +3065,7 @@ function initPopup() {
     };
     
     map.on('singleclick', function(evt) {
+        if (map.get('measuring')) return;
         var feature = map.forEachFeatureAtPixel(evt.pixel, function(feature, layer) {
             if (layer === lyr_project_points) {
                 return feature;

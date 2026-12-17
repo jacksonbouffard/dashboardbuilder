@@ -761,10 +761,10 @@ body.preview-active {
 
 .symbology-panel {
     position: fixed;
-    top: 60px;
-    right: 15px;
+    top: 10px;
+    right: 66px;  /* left of the zoom / layers / symbology / measure buttons */
     width: 320px;
-    max-height: calc(100vh - 100px);
+    max-height: calc(100vh - 20px);
     background: white;
     border-radius: 6px;
     border: 2px solid #0056b3;
