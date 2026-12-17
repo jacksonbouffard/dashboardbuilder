@@ -104,6 +104,7 @@ const ExportDashboard = {
      * Hide export modal
      */
     hideModal: function() {
+        if (this._exporting) return;
         const modal = document.getElementById('export-modal');
         modal.classList.add('hidden');
         this.hideProgress();
@@ -125,9 +126,17 @@ const ExportDashboard = {
             radio.onchange = () => this.updateFormatOptions();
         });
         
-        modal.onclick = (e) => {
-            if (e.target === modal) this.hideModal();
-        };
+        // No closing on backdrop clicks: a drag that ends outside the dialog
+        // (e.g. selecting the file name) used to close it. Esc still closes.
+        modal.onclick = null;
+        if (!this._escBound) {
+            this._escBound = true;
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && !modal.classList.contains('hidden') && !this._exporting) {
+                    this.hideModal();
+                }
+            });
+        }
     },
     
     /**
@@ -150,6 +159,15 @@ const ExportDashboard = {
     /**
      * Show progress bar
      */
+    // Lock the dialog while an export runs
+    setExporting: function(exporting) {
+        this._exporting = exporting;
+        ['export-modal-close', 'export-cancel-btn', 'export-confirm-btn'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.disabled = exporting;
+        });
+    },
+    
     showProgress: function(text) {
         const progress = document.getElementById('export-progress');
         const progressText = document.getElementById('progress-text');
@@ -183,6 +201,14 @@ const ExportDashboard = {
     /**
      * Show the "Powered by" attribution? (viewer passes it via renderOptions)
      */
+    getShowMapLegend: function() {
+        if (this.renderOptions && typeof this.renderOptions.showMapLegend === 'boolean') {
+            return this.renderOptions.showMapLegend;
+        }
+        const checkbox = document.getElementById('show-map-legend');
+        return checkbox ? checkbox.checked : false;
+    },
+    
     getShowAttribution: function() {
         if (this.renderOptions && typeof this.renderOptions.showAttribution === 'boolean') {
             return this.renderOptions.showAttribution;
@@ -197,20 +223,22 @@ const ExportDashboard = {
      * Used by the standalone ZIP export and by the hosted viewer.
      * @returns {{hasPhotos: boolean, imageCount: number}}
      */
-    buildDashboardFiles: function(target, onProgress) {
+    buildDashboardFiles: function(target, onProgress, options) {
         const progress = onProgress || function() {};
+        // options.layerFile lets the preview/viewer reuse already-built layer files
+        const layerFile = (options && options.layerFile) || ((name, data) => this.generateLayerJS(name, data));
         const hasMunicipalities = BuilderState.municipalityData && BuilderState.municipalityData.features.length > 0;
         const hasParcels = BuilderState.parcelData && BuilderState.parcelData.features.length > 0;
         
         progress(10, 'Generating layer files...');
-        target.file('layers/project_points.js', this.generateLayerJS('project_points', BuilderState.projectsData));
-        target.file('layers/streams.js', this.generateLayerJS('streams', BuilderState.streamsData));
-        target.file('layers/watershed_boundary.js', this.generateLayerJS('watershed_boundary', BuilderState.watershedData));
+        target.file('layers/project_points.js', layerFile('project_points', BuilderState.projectsData));
+        target.file('layers/streams.js', layerFile('streams', BuilderState.streamsData));
+        target.file('layers/watershed_boundary.js', layerFile('watershed_boundary', BuilderState.watershedData));
         if (hasMunicipalities) {
-            target.file('layers/municipalities.js', this.generateLayerJS('municipalities', BuilderState.municipalityData));
+            target.file('layers/municipalities.js', layerFile('municipalities', BuilderState.municipalityData));
         }
         if (hasParcels) {
-            target.file('layers/parcels.js', this.generateLayerJS('parcels', BuilderState.parcelData));
+            target.file('layers/parcels.js', layerFile('parcels', BuilderState.parcelData));
         }
         target.file('layers/layers.js', this.generateLayersConfig());
         
@@ -273,6 +301,7 @@ const ExportDashboard = {
         }
         
         this.showProgress('Creating dashboard package...');
+        this.setExporting(true);
         
         try {
             const zip = new JSZip();
@@ -290,6 +319,7 @@ const ExportDashboard = {
             this.updateProgress(100, 'Download starting...');
             this.downloadBlob(content, `${filename}.zip`);
             
+            this.setExporting(false);
             setTimeout(() => {
                 this.hideModal();
                 const photoMsg = result.imageCount > 0 ? ` Includes ${result.imageCount} photos.` : '';
@@ -301,6 +331,7 @@ const ExportDashboard = {
             
         } catch (error) {
             console.error('Export error:', error);
+            this.setExporting(false);
             alert('Error exporting dashboard: ' + error.message);
             this.hideProgress();
         }
@@ -323,6 +354,7 @@ const ExportDashboard = {
         }
         
         this.showProgress('Creating viewer file...');
+        this.setExporting(true);
         try {
             const showLegend = document.getElementById('show-map-legend');
             const dashboard = {
@@ -359,6 +391,7 @@ const ExportDashboard = {
             this.downloadBlob(new Blob([bytes], { type: 'application/octet-stream' }),
                 filename + DashboardPackage.EXTENSION);
             
+            this.setExporting(false);
             setTimeout(() => {
                 this.hideModal();
                 const photoMsg = images.length > 0 ? ` Includes ${images.length} photos.` : '';
@@ -367,6 +400,7 @@ const ExportDashboard = {
             }, 500);
         } catch (error) {
             console.error('Viewer export error:', error);
+            this.setExporting(false);
             alert('Error creating viewer file: ' + error.message);
             this.hideProgress();
         }
@@ -456,8 +490,10 @@ var wms_layers = [];
 // BASE MAP LAYERS
 // ========================================
 
+// Base maps are exclusive (type 'base': one at a time in the layer list)
 var lyr_OpenStreetMap = new ol.layer.Tile({
     'title': 'OpenStreetMap',
+    type: 'base',
     'opacity': 1.000000,
     visible: false,
     source: new ol.source.XYZ({
@@ -468,6 +504,7 @@ var lyr_OpenStreetMap = new ol.layer.Tile({
 
 var lyr_GoogleSatellite = new ol.layer.Tile({
     'title': 'Google Satellite',
+    type: 'base',
     'opacity': 1.000000,
     visible: true,
     source: new ol.source.XYZ({
@@ -478,6 +515,7 @@ var lyr_GoogleSatellite = new ol.layer.Tile({
 
 var lyr_EsriWorldImagery = new ol.layer.Tile({
     'title': 'Esri World Imagery',
+    type: 'base',
     'opacity': 1.000000,
     visible: false,
     source: new ol.source.XYZ({
@@ -486,13 +524,46 @@ var lyr_EsriWorldImagery = new ol.layer.Tile({
     })
 });
 
+// USGS National Map (public domain); tiles go to zoom 16, then scale up
+var lyr_USGSTopo = new ol.layer.Tile({
+    'title': 'USGS Topo',
+    type: 'base',
+    visible: false,
+    source: new ol.source.XYZ({
+        attributions: 'USGS The National Map',
+        maxZoom: 16,
+        url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}'
+    })
+});
+
+var lyr_USGSImageryTopo = new ol.layer.Tile({
+    'title': 'USGS Imagery Topo',
+    type: 'base',
+    visible: false,
+    source: new ol.source.XYZ({
+        attributions: 'USGS The National Map',
+        maxZoom: 16,
+        url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryTopo/MapServer/tile/{z}/{y}/{x}'
+    })
+});
+
+// Overlays (can be combined with any base map)
 var lyr_ReferenceLayer = new ol.layer.Tile({
-    'title': 'Reference Layer',
+    'title': 'Roads',
     'opacity': 1.000000,
     visible: false,
     source: new ol.source.XYZ({
         attributions: 'Tiles © Esri',
         url: 'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}'
+    })
+});
+
+var lyr_PlaceLabels = new ol.layer.Tile({
+    'title': 'Place Names & Boundaries',
+    visible: false,
+    source: new ol.source.XYZ({
+        attributions: 'Tiles © Esri',
+        url: 'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'
     })
 });
 
@@ -623,7 +694,13 @@ lyr_project_points.setVisible(true);
 
 var basemapGroup = new ol.layer.Group({
     title: 'Base Maps',
-    layers: [lyr_GoogleSatellite, lyr_EsriWorldImagery, lyr_OpenStreetMap, lyr_ReferenceLayer]
+    layers: [lyr_OpenStreetMap, lyr_USGSTopo, lyr_USGSImageryTopo, lyr_EsriWorldImagery, lyr_GoogleSatellite]
+});
+
+var overlayGroup = new ol.layer.Group({
+    title: 'Overlays',
+    fold: 'open',
+    layers: [lyr_ReferenceLayer, lyr_PlaceLabels]
 });
 `;
 
@@ -655,7 +732,7 @@ var watershedGroup = new ol.layer.Group({
     layers: [lyr_streams, lyr_watershed_boundary, ${hasMunicipalities ? 'lyr_municipalities, ' : ''}${hasParcels ? 'lyr_parcels, lyr_parcel_highlight, ' : ''}lyr_project_points]
 });
 
-var layersList = [basemapGroup, watershedGroup];
+var layersList = [basemapGroup, overlayGroup, watershedGroup];
 
 // ========================================
 // FIELD CONFIGURATION
@@ -1038,6 +1115,23 @@ var style_parcels = new ol.style.Style({
                     <!-- Populated dynamically -->
                 </div>
             </div>
+            
+            <!-- Project list -->
+            <div id="project-panel" class="project-panel hidden" role="dialog" aria-labelledby="project-panel-title">
+                <div class="project-panel-header">
+                    <span id="project-panel-title" class="project-panel-title">Projects</span>
+                    <span id="project-panel-count" class="project-panel-count"></span>
+                    <button id="project-panel-close" class="project-panel-close" aria-label="Close">&times;</button>
+                </div>
+                <div class="project-panel-tabs" role="tablist">
+                    <button type="button" role="tab" class="project-tab active" data-view="list" aria-selected="true" aria-controls="project-list">List</button>
+                    <button type="button" role="tab" class="project-tab" data-view="summary" aria-selected="false" aria-controls="project-summary">Summary</button>
+                </div>
+                <div class="project-panel-body">
+                    <div id="project-list" class="project-list" role="tabpanel"></div>
+                    <div id="project-summary" class="project-summary" role="tabpanel" hidden></div>
+                </div>
+            </div>
         </div>
         
         <!-- Feature Counter -->
@@ -1132,6 +1226,9 @@ var style_parcels = new ol.style.Style({
             </div>
             <div class="control-btn-wrapper">
                 <button id="legend-toggle-btn" class="utility-bar-toggle" title="Toggle legend"><i class="fas fa-list-alt"></i></button>
+            </div>
+            <div class="control-btn-wrapper">
+                <button id="project-panel-btn" class="utility-bar-toggle" title="Project list and summary" aria-controls="project-panel"><i class="fas fa-table"></i></button>
             </div>
         </div>
         
@@ -2202,8 +2299,8 @@ li.layer-switcher-base-group > label {
 
 .map-legend {
     position: absolute;
-    bottom: 25px;
-    right: 25px;
+    bottom: 48px;  /* above the scale bar */
+    right: 10px;
     background: white;
     border-radius: 8px;
     box-shadow: 0 3px 15px rgba(0, 0, 0, 0.25);
@@ -2567,7 +2664,480 @@ li.layer-switcher-base-group > label {
 `;
         }
 
+        css += this.generateMapExtrasCSS();
         return css;
+    },
+    
+    /**
+     * Project list columns: ID, type, landowner, municipality (when mapped)
+     */
+    getProjectListColumns: function() {
+        const mapped = key => BuilderState.fieldMappings && BuilderState.fieldMappings[key];
+        const columns = [
+            { key: 'ID', label: 'ID' },
+            { key: 'Project_Type', label: 'Type' },
+            { key: 'Landowner', label: 'Landowner' },
+            { key: 'Municipality', label: 'Municipality' },
+            { key: 'Priority', label: 'Priority' }
+        ].filter(col => mapped(col.key));
+        return columns.length ? columns : [{ key: 'Project_Type', label: 'Type' }];
+    },
+    
+    /**
+     * Summary groups: mapped fields that have a sidebar filter
+     */
+    getSummaryGroups: function() {
+        const mapped = key => BuilderState.fieldMappings && BuilderState.fieldMappings[key];
+        return [
+            { key: 'Project_Type', label: 'Project type', filterGroup: 'filter-project-type' },
+            { key: 'Municipality', label: 'Municipality', filterGroup: 'filter-municipality' },
+            { key: 'Watershed_Name', label: 'Watershed', filterGroup: 'filter-watershed' },
+            { key: 'Priority', label: 'Priority', filterGroup: 'filter-priority' }
+        ].filter(group => group.key === 'Project_Type' || mapped(group.key));
+    },
+    
+    /**
+     * Point colors for the summary bars, when points are colored by a field
+     */
+    getSummaryColors: function() {
+        const pts = BuilderState.symbology && BuilderState.symbology.points;
+        if (!pts || pts.mode !== 'byField' || !pts.colorField) return { field: null, colors: {} };
+        return { field: pts.colorField, colors: pts.colorMap || {} };
+    },
+    
+    /**
+     * CSS for map extras: scale bar, coordinates, project panel
+     */
+    generateMapExtrasCSS: function() {
+        return `
+/* Scale bar and coordinates (bottom right, under the legend) */
+.map-info-bar {
+    position: absolute;
+    bottom: 8px;
+    right: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 10px;
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(0, 86, 179, 0.35);
+    border-radius: 4px;
+    font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    color: #333;
+    pointer-events: none;
+    z-index: 5;
+}
+
+.map-info-bar .ol-scale-line {
+    position: static;
+    background: none;
+    padding: 0;
+}
+
+.map-info-bar .ol-scale-line-inner {
+    border: 2px solid #333;
+    border-top: none;
+    color: #333;
+    font-size: 11px;
+    margin: 0;
+}
+
+.coord-readout {
+    min-width: 170px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.coord-readout:empty {
+    display: none;
+}
+
+/* Print button (below the measure tool) */
+.print-control {
+    position: absolute;
+    top: 220px;
+    right: 10px;
+    background: none;
+    padding: 0;
+}
+
+.print-control button {
+    box-sizing: border-box;
+    width: 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 0;
+    background: #f8f8f8;
+    color: #444;
+    border: 2px solid #0056b3;
+    border-radius: 4px;
+    font-size: 18px;
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+.print-control button:hover {
+    background: #e8f1fa;
+    color: #0056b3;
+}
+
+/* Print layout: letter landscape. Shown on screen while the print dialog
+   is open, with a button to close it if the browser doesn't report back. */
+@page {
+    size: letter landscape;
+    margin: 0.4in;
+}
+
+#print-header,
+#print-footer {
+    display: none;
+}
+
+html:has(body.print-mode),
+body.print-mode {
+    height: auto;
+    overflow: visible;
+    background: #fff;
+}
+
+body.print-mode > *:not(#map):not(#print-header):not(#print-footer) {
+    display: none !important;
+}
+
+body.print-mode #print-header,
+body.print-mode #print-footer {
+    display: flex;
+    width: 980px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    color: #222;
+}
+
+body.print-mode #print-header {
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 8px;
+    border-bottom: 3px solid #0056b3;
+    margin-bottom: 8px;
+}
+
+#print-header h1 {
+    margin: 0;
+    font-size: 20px;
+    color: #0056b3;
+}
+
+#print-header p {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: #555;
+}
+
+.print-close {
+    padding: 6px 12px;
+    border: 1px solid #0056b3;
+    border-radius: 4px;
+    background: #fff;
+    color: #0056b3;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+body.print-mode #map {
+    position: relative;
+    flex: none;
+    border: 1px solid #555;
+}
+
+body.print-mode #map > *:not(.ol-viewport),
+body.print-mode #popup,
+body.print-mode .ol-control:not(.map-info-bar),
+body.print-mode .coord-readout {
+    display: none !important;
+}
+
+body.print-mode #print-footer {
+    gap: 24px;
+    justify-content: space-between;
+    margin-top: 8px;
+    font-size: 12px;
+}
+
+.print-legend h2 {
+    margin: 0 0 4px;
+    font-size: 13px;
+    color: #0056b3;
+}
+
+.print-legend-content {
+    column-count: 3;
+    column-gap: 24px;
+}
+
+.print-legend-content > * {
+    break-inside: avoid;
+}
+
+.print-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    text-align: right;
+    max-width: 280px;
+    color: #555;
+}
+
+.print-meta p {
+    margin: 0;
+    font-size: 11px;
+}
+
+@media screen {
+    body.print-mode {
+        padding: 20px;
+    }
+}
+
+@media print {
+    .print-close {
+        display: none !important;
+    }
+    body.print-mode {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}
+
+/* Project list panel */
+.project-panel {
+    position: absolute;
+    top: 10px;
+    left: 70px;
+    width: 420px;
+    max-width: calc(100vw - 90px);
+    max-height: calc(100vh - 200px);
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border: 2px solid #0056b3;
+    border-radius: 8px;
+    box-shadow: 0 3px 15px rgba(0, 0, 0, 0.25);
+    z-index: 95;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+.project-panel.hidden {
+    display: none;
+}
+
+.project-panel-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    background: #0056b3;
+    color: #fff;
+}
+
+.project-panel-title {
+    font-weight: 600;
+    font-size: 14px;
+}
+
+.project-panel-count {
+    flex: 1;
+    font-size: 12px;
+    opacity: 0.85;
+}
+
+.project-panel-close {
+    background: none;
+    border: none;
+    font-size: 20px;
+    color: #fff;
+    cursor: pointer;
+    padding: 0;
+    line-height: 1;
+    opacity: 0.8;
+}
+
+.project-panel-close:hover {
+    opacity: 1;
+}
+
+.project-panel-body {
+    overflow: auto;
+    flex: 1;
+}
+
+.project-list table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.project-list th {
+    position: sticky;
+    top: 0;
+    background: #f1f5f9;
+    text-align: left;
+    padding: 0;
+    border-bottom: 1px solid #d0d7de;
+    z-index: 1;
+}
+
+.project-list th button {
+    width: 100%;
+    padding: 8px 10px;
+    background: none;
+    border: none;
+    font: inherit;
+    font-weight: 600;
+    color: #333;
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.project-list th button:hover {
+    background: #e2e8f0;
+}
+
+.project-list th button .sort-arrow {
+    color: #0056b3;
+    margin-left: 4px;
+}
+
+.project-list td {
+    padding: 7px 10px;
+    border-bottom: 1px solid #eef1f4;
+    vertical-align: top;
+}
+
+.project-list tbody tr {
+    cursor: pointer;
+}
+
+.project-list tbody tr:hover,
+.project-list tbody tr:focus {
+    background: #e8f1fa;
+    outline: none;
+}
+
+.project-list-empty {
+    padding: 16px;
+    color: #666;
+    font-size: 13px;
+}
+
+.project-panel-tabs {
+    display: flex;
+    border-bottom: 1px solid #d0d7de;
+    background: #f8fafc;
+}
+
+.project-tab {
+    flex: 1;
+    padding: 8px 10px;
+    background: none;
+    border: none;
+    border-bottom: 3px solid transparent;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: #555;
+    cursor: pointer;
+}
+
+.project-tab:hover {
+    background: #eef3f8;
+}
+
+.project-tab.active {
+    color: #0056b3;
+    border-bottom-color: #0056b3;
+}
+
+/* Summary */
+.project-summary {
+    padding: 4px 14px 12px;
+    font-size: 13px;
+}
+
+.summary-section h4 {
+    margin: 12px 0 6px;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #0056b3;
+}
+
+.summary-row {
+    display: grid;
+    grid-template-columns: minmax(90px, 1.2fr) 2fr auto;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 4px 6px;
+    margin: 0 -6px;
+    background: none;
+    border: none;
+    border-radius: 4px;
+    font: inherit;
+    color: #333;
+    text-align: left;
+}
+
+button.summary-row {
+    cursor: pointer;
+}
+
+button.summary-row:hover {
+    background: #e8f1fa;
+}
+
+.summary-row.selected {
+    background: #dbeafe;
+}
+
+.summary-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.summary-bar {
+    height: 10px;
+    background: #eef1f4;
+    border-radius: 5px;
+    overflow: hidden;
+}
+
+.summary-bar span {
+    display: block;
+    height: 100%;
+    border-radius: 5px;
+}
+
+.summary-count {
+    min-width: 2.5em;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.summary-note {
+    margin: 10px 0 0;
+    color: #666;
+    font-size: 12px;
+}
+`;
     },
     
     /**
@@ -2948,6 +3518,11 @@ document.addEventListener('DOMContentLoaded', function() {
     initMap();
 });
 
+// Shared map tools (builder/js/map-tools.js)
+${installMeasureTool.toString()}
+
+${makePanelDraggable.toString()}
+
 var map;
 var popup;
 var initialExtent;
@@ -2978,6 +3553,12 @@ function initMap() {
     initialExtent = extent;
     map.getView().fit(extent, { padding: [50, 50, 50, 50] });
     
+    // Builder preview keeps the view when it redraws after a style change
+    if (window.DASHBOARD_INITIAL_VIEW && window.DASHBOARD_INITIAL_VIEW.center) {
+        map.getView().setCenter(window.DASHBOARD_INITIAL_VIEW.center);
+        map.getView().setZoom(window.DASHBOARD_INITIAL_VIEW.zoom);
+    }
+    
     // Add layer switcher
     var layerSwitcher = new ol.control.LayerSwitcher({
         tipLabel: 'Layers',
@@ -3007,8 +3588,382 @@ function initMap() {
     // Initialize legend
     initLegend();
     
+    // Scale bar and coordinates
+    initMapInfo();
+    
+    // Project list panel
+    initProjectPanel();
+    
+    // Measure tool, print button and draggable legend
+    installMeasureTool(map, { top: '160px' });
+    initPrintControl();
+    makePanelDraggable(document.getElementById('map-legend'), document.querySelector('#map-legend .map-legend-header'));
+    
     // Update feature counter
     updateFeatureCounter();
+}
+
+// ========================================
+// PROJECT PANEL
+// ========================================
+
+// Columns shown: dashboard fields that are mapped in the builder
+var PROJECT_COLUMNS = ${JSON.stringify(this.getProjectListColumns())};
+var projectSort = { key: PROJECT_COLUMNS[0].key, dir: 1 };
+var projectPanelView = 'list';
+
+// Summary groups (mapped fields) and point colors for the field points are colored by
+var SUMMARY_GROUPS = ${JSON.stringify(this.getSummaryGroups())};
+var SUMMARY_COLORS = ${JSON.stringify(this.getSummaryColors())};
+var HAS_PHOTO_FIELD = ${BuilderState.fieldMappings && BuilderState.fieldMappings.Photos ? 'true' : 'false'};
+
+function initProjectPanel() {
+    var panel = document.getElementById('project-panel');
+    var toggleBtn = document.getElementById('project-panel-btn');
+    if (!panel || !toggleBtn) return;
+    toggleBtn.addEventListener('click', function() {
+        setProjectPanelOpen(panel.classList.contains('hidden'));
+    });
+    document.getElementById('project-panel-close').addEventListener('click', function() {
+        setProjectPanelOpen(false);
+    });
+    panel.querySelectorAll('.project-tab').forEach(function(tab) {
+        tab.addEventListener('click', function() {
+            projectPanelView = tab.getAttribute('data-view');
+            panel.querySelectorAll('.project-tab').forEach(function(t) {
+                var active = t === tab;
+                t.classList.toggle('active', active);
+                t.setAttribute('aria-selected', active ? 'true' : 'false');
+            });
+            document.getElementById('project-list').hidden = projectPanelView !== 'list';
+            document.getElementById('project-summary').hidden = projectPanelView !== 'summary';
+            refreshProjectPanel();
+        });
+    });
+    makePanelDraggable(panel, panel.querySelector('.project-panel-header'));
+}
+
+function setProjectPanelOpen(open) {
+    var panel = document.getElementById('project-panel');
+    panel.classList.toggle('hidden', !open);
+    document.getElementById('project-panel-btn').classList.toggle('active', open);
+    if (open) refreshProjectPanel();
+}
+
+function visibleProjects() {
+    return lyr_project_points.getSource().getFeatures().filter(function(f) {
+        return !f.get('_hidden');
+    });
+}
+
+function refreshProjectPanel() {
+    var panel = document.getElementById('project-panel');
+    if (!panel || panel.classList.contains('hidden')) return;
+    var features = visibleProjects();
+    var total = lyr_project_points.getSource().getFeatures().length;
+    document.getElementById('project-panel-count').textContent =
+        features.length === total ? total + ' projects' : features.length + ' of ' + total + ' projects';
+    if (projectPanelView === 'summary') {
+        renderProjectSummary(features);
+    } else {
+        renderProjectList(features);
+    }
+}
+
+// Counts per value for each summary group. Clicking a row toggles the
+// matching filter in the sidebar.
+function renderProjectSummary(features) {
+    var container = document.getElementById('project-summary');
+    container.innerHTML = '';
+    if (features.length === 0) {
+        var empty = document.createElement('div');
+        empty.className = 'project-list-empty';
+        empty.textContent = 'No projects match the current filters.';
+        container.appendChild(empty);
+        return;
+    }
+    
+    SUMMARY_GROUPS.forEach(function(group) {
+        var counts = {};
+        features.forEach(function(f) {
+            var value = f.get(group.key);
+            var label = value === null || value === undefined || value === '' ? '' : String(value);
+            counts[label] = (counts[label] || 0) + 1;
+        });
+        var entries = Object.keys(counts).map(function(label) { return [label, counts[label]]; })
+            .sort(function(a, b) { return b[1] - a[1] || compareValues(a[0], b[0]); });
+        var max = entries.length ? entries[0][1] : 1;
+        
+        var section = document.createElement('div');
+        section.className = 'summary-section';
+        var heading = document.createElement('h4');
+        heading.textContent = group.label;
+        section.appendChild(heading);
+        
+        var checkboxes = document.querySelectorAll('#' + group.filterGroup + ' input[type="checkbox"]');
+        entries.forEach(function(entry) {
+            var label = entry[0], count = entry[1];
+            var checkbox = null;
+            checkboxes.forEach(function(cb) { if (label !== '' && cb.value === label) checkbox = cb; });
+            var row = document.createElement(checkbox ? 'button' : 'div');
+            row.className = 'summary-row' + (checkbox && checkbox.checked ? ' selected' : '');
+            if (checkbox) {
+                row.type = 'button';
+                row.title = (checkbox.checked ? 'Remove filter: ' : 'Filter to ') + label;
+                row.addEventListener('click', function() { checkbox.click(); });
+            }
+            var name = document.createElement('span');
+            name.className = 'summary-label';
+            name.textContent = label === '' ? '(blank)' : label;
+            var bar = document.createElement('span');
+            bar.className = 'summary-bar';
+            var fill = document.createElement('span');
+            fill.style.width = Math.max(2, Math.round(count / max * 100)) + '%';
+            var color = SUMMARY_COLORS.field === group.key && SUMMARY_COLORS.colors[label];
+            fill.style.background = color || '#5a9fd4';
+            bar.appendChild(fill);
+            var num = document.createElement('span');
+            num.className = 'summary-count';
+            num.textContent = count;
+            row.appendChild(name);
+            row.appendChild(bar);
+            row.appendChild(num);
+            section.appendChild(row);
+        });
+        container.appendChild(section);
+    });
+    
+    if (HAS_PHOTO_FIELD) {
+        var withPhotos = features.filter(function(f) {
+            return typeof parsePhotosProperty === 'function' && parsePhotosProperty(f.getProperties()).length > 0;
+        }).length;
+        var note = document.createElement('p');
+        note.className = 'summary-note';
+        note.textContent = withPhotos + ' of ' + features.length + ' projects have photos.';
+        container.appendChild(note);
+    }
+}
+
+function compareValues(a, b) {
+    var emptyA = a === null || a === undefined || a === '';
+    var emptyB = b === null || b === undefined || b === '';
+    if (emptyA || emptyB) return emptyA === emptyB ? 0 : (emptyA ? 1 : -1);  // blanks last
+    var numA = Number(a), numB = Number(b);
+    if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
+    return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+}
+
+function renderProjectList(features) {
+    var container = document.getElementById('project-list');
+    container.innerHTML = '';
+    if (features.length === 0) {
+        var empty = document.createElement('div');
+        empty.className = 'project-list-empty';
+        empty.textContent = 'No projects match the current filters.';
+        container.appendChild(empty);
+        return;
+    }
+    
+    var sorted = features.slice().sort(function(fa, fb) {
+        var result = compareValues(fa.get(projectSort.key), fb.get(projectSort.key));
+        return result * projectSort.dir;
+    });
+    
+    var table = document.createElement('table');
+    var head = table.createTHead().insertRow();
+    PROJECT_COLUMNS.forEach(function(col) {
+        var th = document.createElement('th');
+        th.setAttribute('scope', 'col');
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = col.label;
+        if (projectSort.key === col.key) {
+            th.setAttribute('aria-sort', projectSort.dir === 1 ? 'ascending' : 'descending');
+            var arrow = document.createElement('span');
+            arrow.className = 'sort-arrow';
+            arrow.textContent = projectSort.dir === 1 ? '\u25B2' : '\u25BC';
+            btn.appendChild(arrow);
+        }
+        btn.addEventListener('click', function() {
+            projectSort = { key: col.key, dir: projectSort.key === col.key ? -projectSort.dir : 1 };
+            renderProjectList(features);
+        });
+        th.appendChild(btn);
+        head.appendChild(th);
+    });
+    
+    var body = table.createTBody();
+    sorted.forEach(function(feature) {
+        var row = body.insertRow();
+        row.tabIndex = 0;
+        PROJECT_COLUMNS.forEach(function(col) {
+            var value = feature.get(col.key);
+            row.insertCell().textContent = value === null || value === undefined ? '' : String(value);
+        });
+        row.addEventListener('click', function() { zoomToProject(feature); });
+        row.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                zoomToProject(feature);
+            }
+        });
+    });
+    container.appendChild(table);
+}
+
+function zoomToProject(feature) {
+    var geometry = feature.getGeometry();
+    var coordinate = geometry.getType() === 'Point'
+        ? geometry.getCoordinates()
+        : ol.extent.getCenter(geometry.getExtent());
+    var view = map.getView();
+    view.animate({ center: coordinate, zoom: Math.max(view.getZoom(), 16), duration: 400 });
+    showPopup(feature, coordinate);
+    if (typeof highlightParcelAtPoint === 'function') highlightParcelAtPoint(feature);
+}
+
+// ========================================
+// PRINT / SAVE AS PDF
+// ========================================
+
+// Map size on a letter landscape page (CSS px at 96/in): 10.2in wide after
+// 0.4in margins, leaving room for the header and footer
+var PRINT_MAP_SIZE = [980, 540];
+var printState = null;
+
+function initPrintControl() {
+    var element = document.createElement('div');
+    element.className = 'print-control ol-unselectable ol-control';
+    element.innerHTML = '<button type="button" title="Print or save as PDF" aria-label="Print or save as PDF">' +
+        '<i class="fas fa-print"></i></button>';
+    element.querySelector('button').addEventListener('click', printMap);
+    map.addControl(new ol.control.Control({ element: element }));
+}
+
+function buildPrintSheet() {
+    var mapEl = document.getElementById('map');
+    var header = document.getElementById('print-header');
+    if (!header) {
+        header = document.createElement('div');
+        header.id = 'print-header';
+        document.body.insertBefore(header, document.body.firstChild);
+    }
+    var footer = document.getElementById('print-footer');
+    if (!footer) {
+        footer = document.createElement('div');
+        footer.id = 'print-footer';
+        mapEl.insertAdjacentElement('afterend', footer);
+    }
+    
+    var features = lyr_project_points.getSource().getFeatures();
+    var visible = features.filter(function(f) { return !f.get('_hidden'); }).length;
+    var titleEl = document.querySelector('.counter-title');
+    
+    header.innerHTML = '';
+    var titleBox = document.createElement('div');
+    var h1 = document.createElement('h1');
+    h1.textContent = titleEl ? titleEl.textContent : document.title;
+    titleBox.appendChild(h1);
+    if (visible < features.length) {
+        var note = document.createElement('p');
+        note.className = 'print-filter-note';
+        note.textContent = 'Showing ' + visible + ' of ' + features.length + ' projects (filtered)';
+        titleBox.appendChild(note);
+    }
+    var date = document.createElement('p');
+    date.className = 'print-date';
+    date.textContent = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+    var closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'print-close';
+    closeBtn.textContent = 'Close print view';
+    closeBtn.addEventListener('click', endPrint);
+    header.appendChild(titleBox);
+    header.appendChild(date);
+    header.appendChild(closeBtn);
+    
+    footer.innerHTML = '';
+    var legend = document.createElement('div');
+    legend.className = 'print-legend';
+    legend.innerHTML = '<h2>Legend</h2><div class="print-legend-content">' + legendHTML + '</div>';
+    var meta = document.createElement('div');
+    meta.className = 'print-meta';
+    meta.innerHTML = '<svg class="print-north" width="34" height="46" viewBox="0 0 34 46" role="img" aria-label="North">' +
+        '<polygon points="17,2 29,34 17,27 5,34" fill="#333"/>' +
+        '<text x="17" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="#333">N</text></svg>';
+    var attribution = document.querySelector('.attribution-text');
+    if (attribution) {
+        var credit = document.createElement('p');
+        credit.textContent = attribution.textContent;
+        meta.appendChild(credit);
+    }
+    footer.appendChild(legend);
+    footer.appendChild(meta);
+}
+
+function printMap() {
+    if (printState) return;
+    var mapEl = document.getElementById('map');
+    var view = map.getView();
+    printState = { extent: view.calculateExtent(map.getSize()), center: view.getCenter(), zoom: view.getZoom() };
+    
+    buildPrintSheet();
+    document.body.classList.add('print-mode');
+    mapEl.style.width = PRINT_MAP_SIZE[0] + 'px';
+    mapEl.style.height = PRINT_MAP_SIZE[1] + 'px';
+    map.updateSize();
+    view.fit(printState.extent, { size: PRINT_MAP_SIZE });
+    
+    // Print once the map (and basemap tiles) have drawn at the new size
+    var started = false;
+    function startPrint() {
+        if (started || !printState) return;
+        started = true;
+        window.addEventListener('afterprint', endPrint, { once: true });
+        window.print();
+    }
+    map.once('rendercomplete', function() { setTimeout(startPrint, 200); });
+    setTimeout(startPrint, 5000);  // slow or offline tiles
+    map.render();
+}
+
+function endPrint() {
+    if (!printState) return;
+    var mapEl = document.getElementById('map');
+    document.body.classList.remove('print-mode');
+    mapEl.style.width = '';
+    mapEl.style.height = '';
+    map.updateSize();
+    map.getView().setCenter(printState.center);
+    map.getView().setZoom(printState.zoom);
+    printState = null;
+}
+
+// Scale bar and coordinates readout (bottom right). The readout follows
+// the mouse; on touch screens it shows the last tapped location.
+function initMapInfo() {
+    var bar = document.createElement('div');
+    bar.className = 'map-info-bar ol-unselectable';
+    var scaleTarget = document.createElement('div');
+    var readout = document.createElement('div');
+    readout.className = 'coord-readout';
+    readout.setAttribute('aria-live', 'off');
+    bar.appendChild(scaleTarget);
+    bar.appendChild(readout);
+    map.addControl(new ol.control.Control({ element: bar }));
+    map.addControl(new ol.control.ScaleLine({ units: 'us', target: scaleTarget, minWidth: 80 }));
+    
+    function show(coordinate) {
+        var lonLat = ol.proj.toLonLat(coordinate);
+        var lat = lonLat[1], lon = lonLat[0];
+        readout.textContent = Math.abs(lat).toFixed(5) + '\u00b0 ' + (lat >= 0 ? 'N' : 'S') + ', ' +
+            Math.abs(lon).toFixed(5) + '\u00b0 ' + (lon >= 0 ? 'E' : 'W');
+    }
+    map.on('pointermove', function(evt) {
+        if (evt.originalEvent && evt.originalEvent.pointerType === 'mouse') show(evt.coordinate);
+    });
+    map.on('singleclick', function(evt) { show(evt.coordinate); });
+    map.getViewport().addEventListener('mouseleave', function() { readout.textContent = ''; });
 }
 
 function initPopup() {
@@ -3032,6 +3987,7 @@ function initPopup() {
     };
     
     map.on('singleclick', function(evt) {
+        if (map.get('measuring')) return;
         var feature = map.forEachFeatureAtPixel(evt.pixel, function(feature, layer) {
             if (layer === lyr_project_points) {
                 return feature;
@@ -3590,6 +4546,9 @@ function updateFeatureCounter() {
     if (counterEl) {
         counterEl.innerHTML = '<span class="count">' + visible + '</span> of ' + total + ' projects';
     }
+    
+    // Keep the project panel in step with the filters
+    if (typeof refreshProjectPanel === 'function') refreshProjectPanel();
 }
 
 function initSidebarToggle() {
@@ -3787,6 +4746,13 @@ function initLegend() {
     
     // Build legend content
     updateLegendContent();
+    
+    // "Show legend on map" option from the builder
+    if (${this.getShowMapLegend() ? 'true' : 'false'}) {
+        legendVisible = true;
+        toggleLegend(true);
+        if (toggleBtn) toggleBtn.classList.add('active');
+    }
 }
 
 function toggleLegend(show) {

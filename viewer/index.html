@@ -37,16 +37,29 @@
 
     <div id="viewer" class="viewer" hidden>
         <iframe id="dashboard-frame" title="Dashboard"></iframe>
-        <button type="button" id="close-btn" class="close-btn" title="Close this dashboard and open another file">
+        <button type="button" id="close-btn" class="close-btn" title="Close this dashboard" aria-label="Close this dashboard">
             <i class="fas fa-times"></i> Close
         </button>
     </div>
 
+    <dialog id="close-dialog" class="close-dialog" aria-labelledby="close-dialog-title">
+        <form method="dialog">
+            <h2 id="close-dialog-title">Close this dashboard?</h2>
+            <p>The map will be cleared from this page. To view it again, open the dashboard file again.</p>
+            <div class="dialog-actions">
+                <button type="submit" value="cancel" class="btn btn-secondary" autofocus>Keep viewing</button>
+                <button type="submit" value="close" class="btn btn-danger">Close dashboard</button>
+            </div>
+        </form>
+    </dialog>
+
     <script src="lib/jszip.min.js"></script>
     <!-- Dashboard generator shared with the builder -->
     <script src="../builder/js/photo-store.js"></script>
+    <script src="../builder/js/map-tools.js"></script>
     <script src="../builder/js/dashboard-package.js"></script>
     <script src="../builder/js/export-dashboard.js"></script>
+    <script src="../builder/js/dashboard-frame.js"></script>
     <script src="viewer.js"></script>
 </body>
 </html>

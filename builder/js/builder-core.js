@@ -2573,8 +2573,6 @@ function initSymbologyEditor() {
     // Points symbology handlers
     initPointsSymbology();
     
-    // Map legend toggle
-    initMapLegendToggle();
     
     // Update color previews
     updateSymbologyPreviews();
@@ -2668,7 +2666,6 @@ function initStreamsSymbology() {
             }
             
             updateSymbologyPreviews();
-            updateMapLegend();
             if (typeof PreviewMode !== 'undefined' && PreviewMode.updateLayerStyle) {
                 PreviewMode.updateLayerStyle('streams');
             }
@@ -2682,7 +2679,6 @@ function initStreamsSymbology() {
             // Clear existing colorMap to force regeneration for new field
             BuilderState.symbology.streams.colorMap = {};
             generateStreamsColorLegend();
-            updateMapLegend();
             if (typeof PreviewMode !== 'undefined' && PreviewMode.updateLayerStyle) {
                 PreviewMode.updateLayerStyle('streams');
             }
@@ -2694,7 +2690,6 @@ function initStreamsSymbology() {
         strokeColorEl.addEventListener('input', function() {
             BuilderState.symbology.streams.strokeColor = this.value;
             updateSymbologyPreviews();
-            updateMapLegend();
             if (typeof PreviewMode !== 'undefined' && PreviewMode.updateLayerStyle) {
                 PreviewMode.updateLayerStyle('streams');
             }
@@ -2755,7 +2750,6 @@ function initPointsSymbology() {
             }
             
             updateSymbologyPreviews();
-            updateMapLegend(); // Update map legend when mode changes
             if (typeof PreviewMode !== 'undefined' && PreviewMode.updateLayerStyle) {
                 PreviewMode.updateLayerStyle('points');
             }
@@ -2769,7 +2763,6 @@ function initPointsSymbology() {
             // Clear existing colorMap to force regeneration for new field
             BuilderState.symbology.points.colorMap = {};
             generateColorLegend();
-            updateMapLegend(); // Update map legend when field changes
             if (typeof PreviewMode !== 'undefined' && PreviewMode.updateLayerStyle) {
                 PreviewMode.updateLayerStyle('points');
             }
@@ -2781,7 +2774,6 @@ function initPointsSymbology() {
         plainColorEl.addEventListener('input', function() {
             BuilderState.symbology.points.plainColor = this.value;
             updateSymbologyPreviews();
-            updateMapLegend(); // Update map legend when plain color changes
             if (typeof PreviewMode !== 'undefined' && PreviewMode.updateLayerStyle) {
                 PreviewMode.updateLayerStyle('points');
             }
@@ -2983,7 +2975,6 @@ function generateColorLegend() {
             const val = this.getAttribute('data-value');
             BuilderState.symbology.points.colorMap[val] = this.value;
             updateSymbologyPreviews();
-            updateMapLegend(); // Update map legend when colors change
             if (typeof PreviewMode !== 'undefined' && PreviewMode.updateLayerStyle) {
                 PreviewMode.updateLayerStyle('points');
             }
@@ -2998,7 +2989,6 @@ function generateColorLegend() {
     }
     
     // Update map legend if it's visible
-    updateMapLegend();
 }
 
 /**
@@ -3144,7 +3134,6 @@ function generateStreamsColorLegend() {
             const val = this.getAttribute('data-value');
             BuilderState.symbology.streams.colorMap[val] = this.value;
             updateSymbologyPreviews();
-            updateMapLegend();
             if (typeof PreviewMode !== 'undefined' && PreviewMode.updateLayerStyle) {
                 PreviewMode.updateLayerStyle('streams');
             }
@@ -3154,217 +3143,6 @@ function generateStreamsColorLegend() {
     });
     
     // Update map legend if it's visible
-    updateMapLegend();
-}
-
-/**
- * Update the dynamic map legend - shows all layers
- */
-function updateMapLegend() {
-    const mapLegend = document.getElementById('map-legend');
-    const legendContent = document.getElementById('map-legend-content');
-    const showLegendCheckbox = document.getElementById('show-map-legend');
-    
-    if (!legendContent || !mapLegend) return;
-    
-    const sym = BuilderState.symbology;
-    
-    // Clear existing content
-    legendContent.innerHTML = '';
-    
-    // Watershed Boundary
-    if (BuilderState.watershedData) {
-        const item = document.createElement('div');
-        item.className = 'map-legend-item';
-        item.innerHTML = `
-            <div class="map-legend-color map-legend-line" style="background-color: ${sym.watershed.strokeColor}; border-radius: 0; height: 4px;"></div>
-            <span class="map-legend-label">Watershed Boundary</span>
-        `;
-        legendContent.appendChild(item);
-    }
-    
-    // Streams
-    if (BuilderState.streamsData) {
-        const streamsSym = sym.streams;
-        
-        if (streamsSym.mode === 'byField' && streamsSym.colorMap && Object.keys(streamsSym.colorMap).length > 0) {
-            // Add section header for streams
-            const header = document.createElement('div');
-            header.className = 'map-legend-section-header';
-            header.textContent = 'Streams';
-            legendContent.appendChild(header);
-            
-            // Get sorted values (by count, descending)
-            const valueCounts = {};
-            const field = streamsSym.colorField;
-            BuilderState.streamsData.features.forEach(feature => {
-                let value = feature.properties[field];
-                if (value === null || value === undefined || value === '') {
-                    value = '(Null/Empty)';
-                } else {
-                    value = String(value);
-                }
-                valueCounts[value] = (valueCounts[value] || 0) + 1;
-            });
-            
-            const sortedValues = Object.entries(valueCounts).sort((a, b) => b[1] - a[1]);
-            
-            // Check if there are too many values to display
-            if (sortedValues.length > 30) {
-                const warning = document.createElement('div');
-                warning.className = 'map-legend-warning';
-                warning.innerHTML = `
-                    <i class="fas fa-exclamation-triangle"></i>
-                    <span>Too many values (${sortedValues.length}) to display in legend</span>
-                `;
-                legendContent.appendChild(warning);
-            } else {
-                // Display the legend items as lines
-                sortedValues.forEach(([value, count]) => {
-                    const color = streamsSym.colorMap[value] || '#999999';
-                    
-                    const item = document.createElement('div');
-                    item.className = 'map-legend-item map-legend-subitem';
-                    item.title = `${value} (${count})`;
-                    item.innerHTML = `
-                        <div class="map-legend-color map-legend-line" style="background-color: ${color}; border-radius: 0; height: 3px;"></div>
-                        <span class="map-legend-label">${escapeHtml(value)}</span>
-                    `;
-                    legendContent.appendChild(item);
-                });
-            }
-        } else {
-            // Single color mode
-            const item = document.createElement('div');
-            item.className = 'map-legend-item';
-            item.innerHTML = `
-                <div class="map-legend-color map-legend-line" style="background-color: ${streamsSym.strokeColor}; border-radius: 0; height: 3px;"></div>
-                <span class="map-legend-label">Streams</span>
-            `;
-            legendContent.appendChild(item);
-        }
-    }
-    
-    // Municipalities
-    if (BuilderState.municipalityData) {
-        const item = document.createElement('div');
-        item.className = 'map-legend-item';
-        item.innerHTML = `
-            <div class="map-legend-color map-legend-line" style="background-color: ${sym.municipalities.strokeColor}; border-radius: 0; height: 3px; border-style: dashed;"></div>
-            <span class="map-legend-label">Municipalities</span>
-        `;
-        legendContent.appendChild(item);
-    }
-    
-    // Parcels
-    if (BuilderState.parcelData && BuilderState.parcelData.features && BuilderState.parcelData.features.length > 0) {
-        const parcelSym = sym.parcels;
-        const borderStyle = parcelSym.lineDash === 'dashed' ? 'border-style: dashed;' : 
-                           parcelSym.lineDash === 'dotted' ? 'border-style: dotted;' : '';
-        const item = document.createElement('div');
-        item.className = 'map-legend-item';
-        item.innerHTML = `
-            <div class="map-legend-color map-legend-line" style="background-color: ${parcelSym.strokeColor}; border-radius: 0; height: 3px; ${borderStyle}"></div>
-            <span class="map-legend-label">Parcels</span>
-        `;
-        legendContent.appendChild(item);
-    }
-    
-    // Project Points - always in a separate section with blue divider
-    if (BuilderState.projectsData) {
-        const pointsSym = sym.points;
-        
-        // Add section header for points (with blue divider)
-        const header = document.createElement('div');
-        header.className = 'map-legend-section-header';
-        header.textContent = 'Project Points';
-        legendContent.appendChild(header);
-        
-        if (pointsSym.mode === 'plain') {
-            // Single color mode
-            const item = document.createElement('div');
-            item.className = 'map-legend-item map-legend-subitem';
-            item.innerHTML = `
-                <div class="map-legend-color" style="background-color: ${pointsSym.plainColor}"></div>
-                <span class="map-legend-label">All Projects</span>
-            `;
-            legendContent.appendChild(item);
-        } else if (pointsSym.mode === 'byField' && pointsSym.colorMap) {
-            // Color by field mode
-            const field = pointsSym.colorField;
-            
-            // Get sorted values (by count, descending)
-            const valueCounts = {};
-            BuilderState.projectsData.features.forEach(feature => {
-                let value = feature.properties[field];
-                if (value === null || value === undefined || value === '') {
-                    value = '(Null/Empty)';
-                } else {
-                    value = String(value);
-                }
-                valueCounts[value] = (valueCounts[value] || 0) + 1;
-            });
-            
-            const sortedValues = Object.entries(valueCounts).sort((a, b) => b[1] - a[1]);
-            
-            // Check if there are too many values to display (30+ limit)
-            if (sortedValues.length > 30) {
-                const warning = document.createElement('div');
-                warning.className = 'map-legend-warning';
-                warning.innerHTML = `
-                    <i class="fas fa-exclamation-triangle"></i>
-                    <span>Too many values (${sortedValues.length}) to display in legend</span>
-                `;
-                legendContent.appendChild(warning);
-            } else {
-                // Display the legend items
-                sortedValues.forEach(([value, count]) => {
-                    const color = pointsSym.colorMap[value] || '#999999';
-                    
-                    const item = document.createElement('div');
-                    item.className = 'map-legend-item map-legend-subitem';
-                    item.title = `${value} (${count})`;
-                    item.innerHTML = `
-                        <div class="map-legend-color" style="background-color: ${color}"></div>
-                        <span class="map-legend-label">${escapeHtml(value)}</span>
-                    `;
-                    legendContent.appendChild(item);
-                });
-            }
-        }
-    }
-    
-    // Show/hide legend based on checkbox
-    if (showLegendCheckbox && showLegendCheckbox.checked) {
-        mapLegend.classList.remove('hidden');
-    }
-}
-
-/**
- * Initialize map legend toggle
- */
-function initMapLegendToggle() {
-    const showLegendCheckbox = document.getElementById('show-map-legend');
-    const mapLegend = document.getElementById('map-legend');
-    const mapLegendClose = document.getElementById('map-legend-close');
-    
-    if (showLegendCheckbox && mapLegend) {
-        showLegendCheckbox.addEventListener('change', function() {
-            if (this.checked) {
-                updateMapLegend();
-                mapLegend.classList.remove('hidden');
-            } else {
-                mapLegend.classList.add('hidden');
-            }
-        });
-    }
-    
-    if (mapLegendClose && mapLegend && showLegendCheckbox) {
-        mapLegendClose.addEventListener('click', function() {
-            mapLegend.classList.add('hidden');
-            showLegendCheckbox.checked = false;
-        });
-    }
 }
 
 /**
@@ -3455,7 +3233,7 @@ function updateSymbologyPreviews() {
  * Initialize symbology panel (called when preview mode is activated)
  */
 function initSymbologyPanel() {
-    const btn = document.querySelector('#symbology-btn button');
+    const btn = document.getElementById('symbology-toggle-btn');
     const panel = document.getElementById('symbology-panel');
     const closeBtn = document.getElementById('symbology-panel-close');
     

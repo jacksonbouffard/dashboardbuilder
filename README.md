@@ -41,15 +41,18 @@ The viewer uses the builder's dashboard code (`builder/js/`), so publish both fo
    - **Parcels** (optional): local GeoJSON, or up to 3 county parcel REST service links. Every parcel intersecting the watershed is fetched by object ID, in batches the service allows.
 2. **Map fields** to the dashboard fields (`ID`, `Project_Type`, `Landowner`, `Address`, `Project_Description`, `Notes`, `Municipality`, `Watershed_Name`, `Photos`, `Priority`).
    - **Save Settings / Load Settings**: save field mappings, title, description, symbology and parcel links to a `.json` file and load it later to re-export without redoing setup. Load it before or after the data; mappings are applied once project points are uploaded.
-3. **Preview** the dashboard and adjust symbology.
+3. **Preview** the dashboard and adjust symbology. The preview runs the same generated dashboard as the export and the viewer, so what you see is what partners get.
 4. **Export**: a viewer file (`.wsdash`) or a standalone ZIP.
 
 ## Dashboard features
 
-- Satellite/street basemaps and layer switcher
+- Base maps (Google Satellite, Esri World Imagery, USGS Imagery Topo, USGS Topo, OpenStreetMap) and overlays (roads, place names & boundaries)
 - Filtering sidebar (project type, municipality, watershed, priority, ID and landowner search, has photos)
-- Feature counter with download of visible projects
+- Project panel: sortable list of visible projects (click to zoom) and a summary of counts by type, municipality, watershed and priority (click to filter)
 - Popups with photo carousel
+- Measure distance and area; scale bar and coordinates readout
+- Print / save as PDF (letter landscape with title, date, legend, scale bar and north arrow)
+- Feature counter with download of visible projects
 - Map libraries are included (viewer: `viewer/lib/`; standalone ZIP: packed in), so only basemap tiles need internet. The Excel download loads SheetJS from its CDN.
 
 ## Project structure
@@ -63,12 +66,14 @@ The viewer uses the builder's dashboard code (`builder/js/`), so publish both fo
 │   │   ├── builder-core.js        # Uploads, state, stream/municipality/parcel fetching
 │   │   ├── settings-io.js         # Save/load builder settings
 │   │   ├── photo-store.js         # Photos from the project ZIP (also used by the viewer)
-│   │   ├── preview-mode.js        # Map preview
+│   │   ├── preview-mode.js        # Preview: the generated dashboard + builder toolbar
 │   │   ├── export-dashboard.js    # Dashboard generator + export (also used by the viewer)
+│   │   ├── dashboard-frame.js     # Renders the generated dashboard in an iframe (preview + viewer)
+│   │   ├── map-tools.js           # Measure tool, draggable panels (copied into dashboards)
 │   │   └── dashboard-package.js   # .wsdash format and encryption (also used by the viewer)
 │   ├── tools/
 │   │   └── export_projects_zip.py # ArcGIS Pro: points + attachments + watershed -> upload ZIP
-│   ├── resources/             # Libraries for the builder page
+│   ├── resources/             # proj4 and icons for the builder page
 │   └── webfonts/
 └── viewer/
     ├── index.html             # Partner-facing viewer
